@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using MFG.AutoUpgrade.Core;
@@ -32,7 +33,7 @@ namespace MFG.AutoUpgrade.UI
         CancellationTokenSource _opCts;
         CancellationTokenSource _appUpdateCts;
         ReleaseInfo _newerAppRelease;
-        static readonly string[] ThemeCycle = { "auto", "light", "dark", "classic", "midnight" };
+        static readonly string[] ThemeModes = { "auto", "light", "dark", "classic", "midnight" };
 
         // Local snapshot state
         RedOtterValidation _redOtterValidation;
@@ -43,8 +44,6 @@ namespace MFG.AutoUpgrade.UI
 
         // Selection memory (per target + component)
         readonly Dictionary<string, string> _selectedTags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, bool> _pluginEnabled = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, bool> _companionEnabled = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         bool _companionExplainOpen;
 
         // Install panel controls (rebuilt on every details render)
@@ -221,15 +220,34 @@ namespace MFG.AutoUpgrade.UI
         void OnThemeClick(object sender, RoutedEventArgs e)
         {
             var current = SettingsStore.NormalizeTheme(_svc.Settings.Theme);
-            int index = 0;
-            for (int i = 0; i < ThemeCycle.Length; i++)
+            var menu = new ContextMenu();
+            var menuStyle = Application.Current.TryFindResource("ThemeMenu") as Style;
+            if (menuStyle != null) menu.Style = menuStyle;
+            var itemStyle = Application.Current.TryFindResource("ThemeMenuItem") as Style;
+            foreach (var mode in ThemeModes)
             {
-                if (string.Equals(ThemeCycle[i], current, StringComparison.OrdinalIgnoreCase)) { index = i; break; }
+                var item = new MenuItem
+                {
+                    Header = T("theme." + mode),
+                    IsCheckable = true,
+                    IsChecked = string.Equals(mode, current, StringComparison.OrdinalIgnoreCase)
+                };
+                if (itemStyle != null) item.Style = itemStyle;
+                var chosen = mode;
+                item.Click += delegate { ApplyThemeMode(chosen); };
+                menu.Items.Add(item);
             }
-            var next = ThemeCycle[(index + 1) % ThemeCycle.Length];
-            _svc.Settings.Theme = next;
+            menu.PlacementTarget = ThemeButton;
+            menu.Placement = PlacementMode.Bottom;
+            menu.IsOpen = true;
+        }
+
+        void ApplyThemeMode(string mode)
+        {
+            var normalized = SettingsStore.NormalizeTheme(mode);
+            _svc.Settings.Theme = normalized;
             _svc.SaveSettings();
-            Theme.Apply(next);
+            Theme.Apply(normalized);
             UpdateThemeButtonTooltip();
         }
 
@@ -1190,9 +1208,7 @@ namespace MFG.AutoUpgrade.UI
             companionStack.Children.Add(explainBlock);
             _companionCheck = new CheckBox { Style = Application.Current.TryFindResource("ToggleSwitch") as Style, FontWeight = FontWeights.SemiBold };
             var targetKey = target.Key;
-            bool compEnabled;
-            if (!_companionEnabled.TryGetValue(targetKey, out compEnabled)) compEnabled = false;
-            _companionCheck.IsChecked = compEnabled;
+            _companionCheck.IsChecked = IsInstalledRecognized(scan, ComponentKeys.OptiCompanion);
             var companionRow = new StackPanel { Orientation = Orientation.Horizontal };
             companionRow.Children.Add(_companionCheck);
             var companionName = LinkButton(T("component." + ComponentKeys.OptiCompanion), 13, delegate { ExternalLinks.OpenUrl(ExternalLinks.ComponentUrl(ComponentCatalog.OptiCompanion)); }, new Thickness(4, 1, 4, 1), new Thickness(-4, 0, 0, 0));
@@ -1251,8 +1267,8 @@ namespace MFG.AutoUpgrade.UI
             stack.Children.Add(buttonRow);
 
             // Apply initial visual state and wire events (after initial values are set)
-            _companionCheck.Checked += delegate { _companionEnabled[targetKey] = true; UpdateInstallState(); };
-            _companionCheck.Unchecked += delegate { _companionEnabled[targetKey] = false; UpdateInstallState(); };
+            _companionCheck.Checked += delegate { UpdateInstallState(); };
+            _companionCheck.Unchecked += delegate { UpdateInstallState(); };
             _companionCombo.SelectionChanged += delegate
             {
                 var rel = SelectedReleaseInfo(_companionCombo);
@@ -1345,6 +1361,28 @@ namespace MFG.AutoUpgrade.UI
             return tags;
         }
 
+        bool IsInstalledRecognized(TargetScan scan, string componentKey)
+        {
+            if (scan == null) return false;
+            if (componentKey == ComponentKeys.MfgUnlocker)
+            {
+                foreach (var mfg in scan.MfgInstallations)
+                {
+                    if (mfg.Versioned && !string.IsNullOrEmpty(mfg.Tag)) return true;
+                }
+                return false;
+            }
+            if (componentKey == ComponentKeys.OptiCompanion)
+            {
+                return scan.Binary != null && scan.Binary.Kind == "companion" && !string.IsNullOrEmpty(scan.Binary.CompanionTag);
+            }
+            foreach (var p in scan.ProvidersOf(componentKey))
+            {
+                if (p.KnownPattern && p.HasDll && !string.IsNullOrEmpty(p.Tag)) return true;
+            }
+            return false;
+        }
+
         void UpdateUpdateHint(Button hint, string componentKey, ComboBox combo)
         {
             if (hint == null) return;
@@ -1405,9 +1443,7 @@ namespace MFG.AutoUpgrade.UI
                 FontWeight = FontWeights.SemiBold
             };
             var key = target.Key + "|" + def.Key;
-            bool enabled;
-            if (!_pluginEnabled.TryGetValue(key, out enabled)) enabled = true;
-            check.IsChecked = enabled;
+            check.IsChecked = IsInstalledRecognized(scan, def.Key);
             nameRow.Children.Add(check);
             var nameLink = LinkButton(T("component." + def.Key), 13, delegate { ExternalLinks.OpenUrl(ExternalLinks.ComponentUrl(def)); }, new Thickness(4, 1, 4, 1), new Thickness(-4, 0, 0, 0));
             nameLink.VerticalAlignment = VerticalAlignment.Center;
@@ -1444,8 +1480,8 @@ namespace MFG.AutoUpgrade.UI
                     _xefgCheck = check; _xefgCombo = combo; _xefgPreview = preview; _xefgUpdateHint = updateHint; break;
             }
 
-            check.Checked += delegate { _pluginEnabled[key] = true; UpdateInstallState(); };
-            check.Unchecked += delegate { _pluginEnabled[key] = false; UpdateInstallState(); };
+            check.Checked += delegate { UpdateInstallState(); };
+            check.Unchecked += delegate { UpdateInstallState(); };
             combo.SelectionChanged += delegate
             {
                 var rel = SelectedReleaseInfo(combo);
