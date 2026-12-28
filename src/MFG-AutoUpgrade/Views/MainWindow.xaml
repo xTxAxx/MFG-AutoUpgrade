@@ -45,8 +45,6 @@
         <TextBlock x:Name="VersionText" FontSize="11.5" Foreground="{DynamicResource ThemeFaint}" Margin="8,2,0,0" VerticalAlignment="Center"/>
       </StackPanel>
       <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
-        <Button x:Name="RefreshButton" Style="{StaticResource IconButton}" WindowChrome.IsHitTestVisibleInChrome="True"
-                Click="OnRefreshClick" ToolTip="{Binding [btn.refresh]}" ui:UiAttach.Icon="{x:Static ui:UiAttach.RefreshGlyph}"/>
         <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" WindowChrome.IsHitTestVisibleInChrome="True"
                 Click="OnSettingsClick" ToolTip="{Binding [btn.settings]}" ui:UiAttach.Icon="{x:Static ui:UiAttach.SettingsGlyph}"/>
         <Button x:Name="MinBtn" Style="{StaticResource CaptionButton}" Click="OnMinClick" WindowChrome.IsHitTestVisibleInChrome="True"
@@ -79,7 +77,7 @@
           </StackPanel>
         </Border>
 
-        <Grid DockPanel.Dock="Top" Margin="16,4,14,4">
+        <Grid DockPanel.Dock="Top" Margin="16,4,10,4">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto"/>
             <ColumnDefinition Width="Auto"/>
@@ -87,6 +85,9 @@
           </Grid.ColumnDefinitions>
           <TextBlock Text="{Binding [sidebar.library]}" Style="{StaticResource SectionTitleText}"/>
           <TextBlock x:Name="GameCountText" Grid.Column="1" Margin="8,1,0,0" FontSize="12" Foreground="{DynamicResource ThemeFaint}" VerticalAlignment="Center"/>
+          <Button x:Name="LibraryRefreshButton" Grid.Column="2" Style="{StaticResource IconButton}" Width="28" Height="24"
+                  HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnLibraryRefreshClick"
+                  ToolTip="{Binding [btn.refreshLibrary]}" ui:UiAttach.Icon="{x:Static ui:UiAttach.RefreshGlyph}"/>
         </Grid>
         <TextBlock x:Name="LibraryInfoText" DockPanel.Dock="Top" Style="{StaticResource FaintText}" Margin="16,0,14,6"/>
 

@@ -182,11 +182,18 @@ namespace MFG.AutoUpgrade.UI
             Close();
         }
 
-        async void OnRefreshClick(object sender, RoutedEventArgs e)
+        async void OnLibraryRefreshClick(object sender, RoutedEventArgs e)
         {
             if (_busy || _refreshing) return;
             Status(T("status.refreshing"));
             await RefreshLocalAsync();
+            Status(T("status.refreshed"));
+        }
+
+        async void OnReleasesRefreshClick(object sender, RoutedEventArgs e)
+        {
+            if (_busy || _releasesLoading) return;
+            Status(T("status.refreshing"));
             await LoadReleasesAsync();
             Status(T("status.refreshed"));
         }
@@ -429,7 +436,6 @@ namespace MFG.AutoUpgrade.UI
             public RedOtterValidation Validation;
             public LibraryResult Library;
             public Dictionary<string, GameResolution> Resolutions = new Dictionary<string, GameResolution>(StringComparer.OrdinalIgnoreCase);
-            public Dictionary<string, TargetScan> GameScans = new Dictionary<string, TargetScan>(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, bool> RunningByGame = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             public InstallTarget Target;
             public TargetScan Scan;
@@ -454,8 +460,6 @@ namespace MFG.AutoUpgrade.UI
                 if (!pair.Value.Eligible) continue;
                 try
                 {
-                    var t = pair.Value.ToTarget();
-                    snap.GameScans[pair.Key] = TargetInspector.Scan(t, state, releases, _svc.Paths.DataDir, _svc.Settings.RedOtterDir);
                     snap.RunningByGame[pair.Key] = ProcessDetector.IsGameRunning(pair.Value.GameRoot);
                 }
                 catch { }
@@ -538,13 +542,11 @@ namespace MFG.AutoUpgrade.UI
             _redOtterValidation = snap.Validation;
             _library = snap.Library;
             _resolutions = snap.Resolutions;
-            _gameScans = snap.GameScans;
             _gameRunning = snap.RunningByGame;
             _currentTarget = snap.Target;
             _currentScan = snap.Scan;
         }
 
-        Dictionary<string, TargetScan> _gameScans = new Dictionary<string, TargetScan>(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, bool> _gameRunning = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 
         // ------------------------------------------------------------------ rendering
@@ -609,9 +611,7 @@ namespace MFG.AutoUpgrade.UI
                     var game = _library.Games[i];
                     GameResolution res;
                     _resolutions.TryGetValue(game.InternalKey, out res);
-                    TargetScan scan;
-                    _gameScans.TryGetValue(game.InternalKey, out scan);
-                    var content = BuildGameItemContent(game, res, scan);
+                    var content = BuildGameItemContent(game, res);
                     var item = new ListBoxItem { Content = content, Tag = game.InternalKey };
                     if (_busy) item.IsEnabled = false;
                     GameList.Items.Add(item);
@@ -637,7 +637,7 @@ namespace MFG.AutoUpgrade.UI
             }
         }
 
-        UIElement BuildGameItemContent(GameEntry game, GameResolution res, TargetScan scan)
+        UIElement BuildGameItemContent(GameEntry game, GameResolution res)
         {
             var stack = new StackPanel();
             var titleRow = new DockPanel();
@@ -658,52 +658,11 @@ namespace MFG.AutoUpgrade.UI
             var meta = (string.IsNullOrEmpty(game.Source) ? "" : game.Source + "  ·  ") + RedOtterStatusLabel(res);
             stack.Children.Add(Lbl(meta, "CaptionText", new Thickness(0, 2, 0, 0)));
 
-            if (res != null && res.Eligible)
-            {
-                var summary = BuildScanSummary(scan);
-                stack.Children.Add(Lbl(summary, "FaintText", new Thickness(0, 4, 0, 0)));
-            }
             if (res == null || !res.Eligible)
             {
                 stack.Opacity = 0.78;
             }
             return stack;
-        }
-
-        string BuildScanSummary(TargetScan scan)
-        {
-            if (scan == null) return "";
-            var parts = new List<string>();
-            if (scan.MfgInstallations.Count > 0)
-            {
-                var first = scan.MfgInstallations[0];
-                parts.Add("MFG " + (first.Versioned ? first.Tag : T("version.manual")));
-                if (scan.HasMultipleMfg) parts.Add(T("status.mfgConflictShort"));
-            }
-            foreach (var key in new[] { ComponentKeys.DlssgToXefg, ComponentKeys.XefgAco })
-            {
-                var providers = scan.ProvidersOf(key);
-                if (providers.Count > 0)
-                {
-                    var p = providers[0];
-                    parts.Add(T("short." + key) + " " + (string.IsNullOrEmpty(p.Tag) ? T("version.unknown") : p.Tag));
-                }
-            }
-            var manualProviders = scan.ManualProviders();
-            if (manualProviders.Count > 0) parts.Add(T("status.manualProviderSummary", manualProviders.Count));
-            if (scan.Binary != null)
-            {
-                if (scan.Binary.Kind == "companion") parts.Add(T("status.binary.companion", scan.Binary.CompanionTag ?? "?"));
-                else if (scan.Binary.Kind == "official") parts.Add(T("status.binary.official"));
-            }
-            if (parts.Count == 0) return T("status.noneInstalled");
-            var sb = new System.Text.StringBuilder();
-            for (int i = 0; i < parts.Count; i++)
-            {
-                if (i > 0) sb.Append("  ·  ");
-                sb.Append(parts[i]);
-            }
-            return sb.ToString();
         }
 
         void RenderDetails()
@@ -758,10 +717,10 @@ namespace MFG.AutoUpgrade.UI
                 return;
             }
 
-            DetailsPanel.Children.Add(BuildInfoCard(_currentTarget, null));
-            DetailsPanel.Children.Add(BuildStatusCard(_currentTarget, _currentScan));
             DetailsPanel.Children.Add(BuildInstallCard(_currentTarget, _currentScan));
             DetailsPanel.Children.Add(BuildRestoreCard());
+            DetailsPanel.Children.Add(BuildInfoCard(_currentTarget, null));
+            DetailsPanel.Children.Add(BuildStatusCard(_currentTarget, _currentScan));
         }
 
         void RenderGameDetails()
@@ -787,10 +746,9 @@ namespace MFG.AutoUpgrade.UI
                 return;
             }
 
-            DetailsPanel.Children.Add(BuildInfoCard(res.Eligible ? res.ToTarget() : null, res));
-
             if (!res.Eligible)
             {
+                DetailsPanel.Children.Add(BuildInfoCard(null, res));
                 var box = Banner("WarningBoxStyle");
                 box.Margin = new Thickness(0, 0, 0, 14);
                 var stack = new StackPanel();
@@ -807,15 +765,17 @@ namespace MFG.AutoUpgrade.UI
 
             if (_currentTarget == null || _currentScan == null)
             {
+                DetailsPanel.Children.Add(BuildInfoCard(res.ToTarget(), res));
                 var box = Banner("InfoBoxStyle");
                 box.Child = Lbl(T("details.game.waiting"), "BodyText");
                 DetailsPanel.Children.Add(box);
                 return;
             }
 
-            DetailsPanel.Children.Add(BuildStatusCard(_currentTarget, _currentScan));
             DetailsPanel.Children.Add(BuildInstallCard(_currentTarget, _currentScan));
             DetailsPanel.Children.Add(BuildRestoreCard());
+            DetailsPanel.Children.Add(BuildInfoCard(_currentTarget, res));
+            DetailsPanel.Children.Add(BuildStatusCard(_currentTarget, _currentScan));
         }
 
         void AddInfoRow(StackPanel parent, string label, params TextBlock[] values)
@@ -975,7 +935,24 @@ namespace MFG.AutoUpgrade.UI
             var card = Card();
             card.Margin = new Thickness(0, 0, 0, 14);
             var stack = new StackPanel();
-            stack.Children.Add(Lbl(T("install.heading"), "RowTitleText"));
+            var headerRow = new DockPanel();
+            var releasesRefreshButton = new Button
+            {
+                Width = 28,
+                Height = 24,
+                ToolTip = T("btn.refreshReleases"),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var iconButtonStyle = Application.Current.TryFindResource("IconButton") as Style;
+            if (iconButtonStyle != null) releasesRefreshButton.Style = iconButtonStyle;
+            UiAttach.SetIcon(releasesRefreshButton, UiAttach.RefreshGlyph);
+            releasesRefreshButton.Click += OnReleasesRefreshClick;
+            DockPanel.SetDock(releasesRefreshButton, Dock.Right);
+            headerRow.Children.Add(releasesRefreshButton);
+            var headingBlock = Lbl(T("install.heading"), "RowTitleText");
+            headingBlock.VerticalAlignment = VerticalAlignment.Center;
+            headerRow.Children.Add(headingBlock);
+            stack.Children.Add(headerRow);
             stack.Children.Add(Lbl(T("install.subheading"), "CaptionText", new Thickness(0, 3, 0, 10)));
 
             if (_releaseErrors.Count > 0)
@@ -1314,6 +1291,7 @@ namespace MFG.AutoUpgrade.UI
         Border BuildRestoreCard()
         {
             var card = Card();
+            card.Margin = new Thickness(0, 0, 0, 14);
             var stack = new StackPanel();
             stack.Children.Add(Lbl(T("restore.heading"), "RowTitleText"));
             stack.Children.Add(Lbl(T("restore.description"), "CaptionText", new Thickness(0, 4, 0, 10)));

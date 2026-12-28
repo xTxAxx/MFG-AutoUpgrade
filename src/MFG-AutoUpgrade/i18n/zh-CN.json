@@ -1,7 +1,8 @@
 {
   "app.brand": "MFG AutoUpgrade",
-  "btn.refresh": "刷新",
   "btn.settings": "设置",
+  "btn.refreshLibrary": "刷新游戏库状态",
+  "btn.refreshReleases": "获取最新的 MFG 插件与配套 OptiScaler 版本",
   "btn.selectRedOtter": "选择 RedOtter.exe",
   "sidebar.redotter": "RedOtter 目录",
   "sidebar.library": "游戏库",
@@ -109,7 +110,7 @@
   "install.heading": "安装 / 更新 MFG 组件",
   "install.subheading": "选择要安装的组件与版本；三个插件可同时安装，在游戏内的 OptiScaler 菜单切换所用 provider。只会写入当前选中的目标。",
   "install.installedHint": "已安装：{0}",
-  "install.noReleases": "暂无 {0} 的可用 Release 列表，请点击顶部刷新按钮重试。",
+  "install.noReleases": "暂无 {0} 的可用 Release 列表，请点击安装卡片右上角的刷新按钮重试。",
   "install.previewFile": "将写入：{0}",
   "install.previewFolder": "将写入文件夹：{0}",
   "install.releaseErrorHeading": "获取 Release 列表失败（已保留本地缓存）",

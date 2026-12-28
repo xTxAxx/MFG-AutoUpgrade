@@ -1,7 +1,8 @@
 {
   "app.brand": "MFG AutoUpgrade",
-  "btn.refresh": "Refresh",
   "btn.settings": "Settings",
+  "btn.refreshLibrary": "Refresh game library status",
+  "btn.refreshReleases": "Fetch the latest MFG plugin and Companion OptiScaler releases",
   "btn.selectRedOtter": "Select RedOtter.exe",
   "sidebar.redotter": "RedOtter folder",
   "sidebar.library": "Game library",
@@ -109,7 +110,7 @@
   "install.heading": "Install / update MFG components",
   "install.subheading": "Pick components and versions. All three plugins can be installed together; switch the active provider in the in-game OptiScaler menu. Only the selected target is written.",
   "install.installedHint": "Installed: {0}",
-  "install.noReleases": "No release list available for {0}. Click the refresh button in the title bar to retry.",
+  "install.noReleases": "No release list available for {0}. Click the refresh button at the top right of the install card to retry.",
   "install.previewFile": "Will write: {0}",
   "install.previewFolder": "Will write folder: {0}",
   "install.releaseErrorHeading": "Failed to fetch release list (cached data kept)",
