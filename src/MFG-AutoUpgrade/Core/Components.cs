@@ -188,7 +188,7 @@ namespace MFG.AutoUpgrade.Core
                     foreach (var candidate in release.Assets)
                     {
                         if (candidate == null || !IsZip(candidate.Name)) continue;
-                        if (candidate.Name.IndexOf("-rollback-", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                        if (candidate.Name.IndexOf("-rollback", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                         asset = candidate;
                         break;
                     }
@@ -267,7 +267,7 @@ namespace MFG.AutoUpgrade.Core
             foreach (var asset in release.Assets)
             {
                 if (asset == null || !IsZip(asset.Name)) continue;
-                if (skipRollback && asset.Name.IndexOf("-rollback-", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (skipRollback && asset.Name.IndexOf("-rollback", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                 return asset;
             }
             return null;

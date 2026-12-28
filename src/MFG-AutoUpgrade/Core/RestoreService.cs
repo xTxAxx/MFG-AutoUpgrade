@@ -105,7 +105,7 @@ namespace MFG.AutoUpgrade.Core
             if (record != null && record.OfficialSnapshot != null && !string.IsNullOrEmpty(record.OfficialSnapshot.RelativePath)
                 && !string.IsNullOrEmpty(dataDir))
             {
-                var candidate = Path.Combine(dataDir, record.OfficialSnapshot.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+                var candidate = Path.Combine(Path.Combine(dataDir, "official"), record.OfficialSnapshot.RelativePath.Replace('/', Path.DirectorySeparatorChar));
                 if (File.Exists(candidate)) snapshotFull = candidate;
             }
             plan.SnapshotPath = snapshotFull;
