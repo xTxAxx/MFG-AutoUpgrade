@@ -295,6 +295,24 @@ namespace MFG.AutoUpgrade.Core
             }
             res.RootExists = true;
             var recordPath = Path.Combine(res.GameRoot, InstallRecord.RecordFileName);
+            if (!File.Exists(recordPath) && !string.IsNullOrWhiteSpace(game.ExePath))
+            {
+                // Some games (for example Unreal titles) keep the executable and the RedOtter install record in a subfolder of the library root.
+                try
+                {
+                    var exeDir = Path.GetDirectoryName(Path.GetFullPath(game.ExePath));
+                    if (!string.IsNullOrEmpty(exeDir) && Directory.Exists(exeDir)
+                        && !string.Equals(exeDir, res.GameRoot, StringComparison.OrdinalIgnoreCase)
+                        && File.Exists(Path.Combine(exeDir, InstallRecord.RecordFileName)))
+                    {
+                        res.GameRoot = exeDir;
+                        res.PluginDir = Path.Combine(res.GameRoot, "OptiScaler", "plugins");
+                        res.CustomDir = Path.Combine(res.GameRoot, "OptiScaler", "custom");
+                        recordPath = Path.Combine(res.GameRoot, InstallRecord.RecordFileName);
+                    }
+                }
+                catch { }
+            }
             if (!File.Exists(recordPath))
             {
                 res.Status = "no-record";

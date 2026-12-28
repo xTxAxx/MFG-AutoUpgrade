@@ -80,11 +80,11 @@ namespace MFG.AutoUpgrade.UI
             else _window.Dispatcher.BeginInvoke(new Action(Relocalize));
         }
 
-        TextBlock AddLabel(Panel parent, string key, string styleKey, Thickness? margin = null)
+        TextBlock AddLabel(string key, string styleKey, Thickness? margin = null)
         {
+            // Callers add the returned block to their panel; do not add it here as well (a UIElement can only have one parent).
             var block = Dialogs.Label(_i18n.T(key), styleKey, margin);
             _labels.Add(new KeyValuePair<FrameworkElement, string>(block, key));
-            parent.Children.Add(block);
             return block;
         }
 
@@ -117,7 +117,7 @@ namespace MFG.AutoUpgrade.UI
             var panel = new StackPanel { Margin = new Thickness(20, 16, 20, 16) };
 
             // RedOtter directory
-            panel.Children.Add(AddLabel(panel, "settings.redotter.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
+            panel.Children.Add(AddLabel("settings.redotter.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
             _redOtterPathText = Dialogs.Label("", "MonoText", new Thickness(0, 0, 0, 6));
             panel.Children.Add(_redOtterPathText);
             var redRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
@@ -137,7 +137,7 @@ namespace MFG.AutoUpgrade.UI
             panel.Children.Add(redRow);
 
             // Library path
-            panel.Children.Add(AddLabel(panel, "settings.library.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
+            panel.Children.Add(AddLabel("settings.library.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
             var libRow = new DockPanel { Margin = new Thickness(0, 0, 0, 2) };
             var resetButton = Dialogs.MakeButton(_i18n.T("settings.library.reset"), false);
             _labels.Add(new KeyValuePair<FrameworkElement, string>(resetButton, "settings.library.reset"));
@@ -152,7 +152,7 @@ namespace MFG.AutoUpgrade.UI
             panel.Children.Add(defaultLib);
 
             // Language
-            panel.Children.Add(AddLabel(panel, "settings.language.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
+            panel.Children.Add(AddLabel("settings.language.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
             _languageCombo = MakeCombo();
             AddComboItem(_languageCombo, "auto", "language.auto");
             AddComboItem(_languageCombo, "zh-CN", "language.zh-CN");
@@ -170,7 +170,7 @@ namespace MFG.AutoUpgrade.UI
             panel.Children.Add(new Border { Height = 12 });
 
             // Theme
-            panel.Children.Add(AddLabel(panel, "settings.theme.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
+            panel.Children.Add(AddLabel("settings.theme.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
             _themeCombo = MakeCombo();
             AddComboItem(_themeCombo, "auto", "theme.auto");
             AddComboItem(_themeCombo, "light", "theme.light");
@@ -188,7 +188,7 @@ namespace MFG.AutoUpgrade.UI
             panel.Children.Add(new Border { Height = 12 });
 
             // Proxy
-            panel.Children.Add(AddLabel(panel, "settings.proxy.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
+            panel.Children.Add(AddLabel("settings.proxy.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
             _proxyCombo = MakeCombo();
             AddComboItem(_proxyCombo, "direct", "settings.proxy.direct");
             AddComboItem(_proxyCombo, "system", "settings.proxy.system");
@@ -214,7 +214,7 @@ namespace MFG.AutoUpgrade.UI
             panel.Children.Add(new Border { Height = 14 });
 
             // Data dir
-            panel.Children.Add(AddLabel(panel, "settings.data.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
+            panel.Children.Add(AddLabel("settings.data.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
             _dataDirText = Dialogs.Label(_svc.Paths.DataDir + (_svc.Paths.UsedFallback ? "  " + _i18n.T("settings.data.fallback") : ""), "MonoText", new Thickness(0, 0, 0, 6));
             panel.Children.Add(_dataDirText);
             var cacheRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };

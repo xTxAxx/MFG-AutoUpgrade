@@ -90,11 +90,11 @@
         </Grid>
         <TextBlock x:Name="LibraryInfoText" DockPanel.Dock="Top" Style="{StaticResource FaintText}" Margin="16,0,14,6"/>
 
-        <ListBox x:Name="GameList" Margin="8,0,6,8" Padding="0,0,4,0" SelectionChanged="OnGameSelectionChanged"/>
-
         <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ThemeHairline}" Padding="14,10">
           <TextBlock Text="{Binding [sidebar.hint]}" Style="{StaticResource FaintText}"/>
         </Border>
+
+        <ListBox x:Name="GameList" Margin="8,0,6,8" Padding="0,0,4,0" SelectionChanged="OnGameSelectionChanged"/>
       </DockPanel>
 
       <!-- Details -->

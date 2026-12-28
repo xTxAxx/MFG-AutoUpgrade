@@ -42,6 +42,7 @@ namespace MFG.AutoUpgrade.UI
         readonly Dictionary<string, string> _selectedTags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, bool> _pluginEnabled = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, bool> _companionEnabled = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        bool _companionExplainOpen;
 
         // Install panel controls (rebuilt on every details render)
         CheckBox _mfgCheck, _fmCheck, _xefgCheck, _companionCheck;
@@ -230,13 +231,39 @@ namespace MFG.AutoUpgrade.UI
 
         async void OnGameSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (_suppressSelection || _busy) return;
+            if (_suppressSelection) return;
+            if (_busy)
+            {
+                RestoreGameSelectionVisual();
+                return;
+            }
             var item = GameList.SelectedItem as ListBoxItem;
             var key = item != null ? item.Tag as string : null;
             if (key == null) return;
             _selectingRedOtter = false;
             _selectedGameKey = key;
             await RefreshLocalAsync();
+        }
+
+        void RestoreGameSelectionVisual()
+        {
+            _suppressSelection = true;
+            try
+            {
+                if (_selectingRedOtter)
+                {
+                    GameList.SelectedItem = null;
+                    return;
+                }
+                ListBoxItem match = null;
+                foreach (var obj in GameList.Items)
+                {
+                    var item = obj as ListBoxItem;
+                    if (item != null && string.Equals(item.Tag as string, _selectedGameKey, StringComparison.OrdinalIgnoreCase)) { match = item; break; }
+                }
+                GameList.SelectedItem = match;
+            }
+            finally { _suppressSelection = false; }
         }
 
         void ClearGameSelectionVisual()
@@ -969,7 +996,29 @@ namespace MFG.AutoUpgrade.UI
             var companionCard = new Border { Margin = new Thickness(0, 4, 0, 12), Padding = new Thickness(12, 10, 12, 10) };
             companionCard.SetResourceReference(FrameworkElement.StyleProperty, "InfoBoxStyle");
             var companionStack = new StackPanel();
-            companionStack.Children.Add(Lbl(T("companion.explain"), "CaptionText", new Thickness(0, 0, 0, 8)));
+            var explainBlock = Lbl(T("companion.explain"), "CaptionText", new Thickness(0, 0, 0, 8));
+            explainBlock.Visibility = _companionExplainOpen ? Visibility.Visible : Visibility.Collapsed;
+            var explainToggle = new Button
+            {
+                Content = T(_companionExplainOpen ? "install.companion.hideExplain" : "install.companion.showExplain"),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Height = 22,
+                MinHeight = 0,
+                Padding = new Thickness(0),
+                FontSize = 11.5,
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+            var subtleStyle = Application.Current.TryFindResource("SubtleButton") as Style;
+            if (subtleStyle != null) explainToggle.Style = subtleStyle;
+            explainToggle.SetResourceReference(Control.ForegroundProperty, "ThemeAccentText");
+            explainToggle.Click += delegate
+            {
+                _companionExplainOpen = !_companionExplainOpen;
+                explainBlock.Visibility = _companionExplainOpen ? Visibility.Visible : Visibility.Collapsed;
+                explainToggle.Content = T(_companionExplainOpen ? "install.companion.hideExplain" : "install.companion.showExplain");
+            };
+            companionStack.Children.Add(explainToggle);
+            companionStack.Children.Add(explainBlock);
             _companionCheck = new CheckBox { Style = Application.Current.TryFindResource("ToggleSwitch") as Style, Content = T("component." + ComponentKeys.OptiCompanion) + "  ·  " + T("install.companion.optionalTag"), FontWeight = FontWeights.SemiBold };
             var targetKey = target.Key;
             bool compEnabled;
@@ -1413,6 +1462,8 @@ namespace MFG.AutoUpgrade.UI
                 try { cts.Dispose(); } catch { }
                 if (!_closing)
                 {
+                    // Clear the busy state before re-rendering so the game list is re-enabled and the progress area is hidden.
+                    SetBusyVisual(false);
                     await RefreshLocalAsync();
                 }
             }
@@ -1472,7 +1523,8 @@ namespace MFG.AutoUpgrade.UI
             if (_progressBar != null) { _progressBar.IsIndeterminate = false; _progressBar.Value = 0; }
             if (_progressText != null && busy) _progressText.Text = T("progress.preparing");
             if (_restoreButton != null) _restoreButton.IsEnabled = !busy;
-            GameList.IsEnabled = !busy;
+            // Keep the list interactive and dim it instead of disabling it: the default ListBox template turns into a bright system brush when disabled.
+            GameList.Opacity = busy ? 0.6 : 1.0;
             if (!busy) UpdateInstallState();
         }
 
@@ -1554,9 +1606,7 @@ namespace MFG.AutoUpgrade.UI
                 var rows = new List<ResultRow>();
                 foreach (var r in outcome.Results)
                 {
-                    var text = T(r.MessageKey);
-                    if (!string.IsNullOrEmpty(r.Detail)) text += "\n" + r.Detail;
-                    rows.Add(new ResultRow { Label = T("restore.title"), Success = r.Success, Text = text });
+                    rows.Add(new ResultRow { Label = T(r.MessageKey), Success = r.Success, Text = r.Detail ?? "" });
                 }
                 if (rows.Count == 0) rows.Add(new ResultRow { Label = T("restore.title"), Success = true, Text = T("restore.nothingSelected") });
                 Status(outcome.AllSuccess ? T("status.restoreDone") : T("status.restorePartial"));

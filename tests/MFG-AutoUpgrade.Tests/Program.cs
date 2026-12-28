@@ -335,6 +335,20 @@ namespace MFG.AutoUpgrade.Tests
                 Assert(res.ProxyName == null && res.OptiBinaryPath == null, "proxy unknown");
                 AssertEqual("incomplete", res.Status, "incomplete without proxy");
 
+                // record in an exe subfolder (library root is the game folder, RedOtter install lives next to the executable)
+                var subRoot = Path.Combine(dir, "SubGame");
+                var binDir = Path.Combine(Path.Combine(Path.Combine(subRoot, "FSD"), "Binaries"), "Win64");
+                Directory.CreateDirectory(Path.Combine(Path.Combine(binDir, "OptiScaler"), "plugins"));
+                WriteBytes(Path.Combine(binDir, "Game-Win64-Shipping.exe"), B("MZ"));
+                WriteBytes(Path.Combine(binDir, "dxgi.dll"), MakePe(0x8664, 4));
+                WriteFile(Path.Combine(binDir, "amd-presr-install.txt"), "installMode=optiscaler\r\nproxy=dxgi.dll\r\npluginDir=" + Path.Combine(Path.Combine(binDir, "OptiScaler"), "plugins") + "\r\n");
+                var subGame = new GameEntry { Id = "steam:sub", Name = "Sub Game", RootPath = subRoot, ExePath = Path.Combine(binDir, "Game-Win64-Shipping.exe") };
+                var subRes = TargetResolver.ResolveGame(subGame);
+                Assert(subRes.Eligible, "exe-subdir game eligible");
+                AssertEqual("installed", subRes.Status, "exe-subdir status");
+                AssertEqual(binDir, subRes.GameRoot, "exe-subdir game root");
+                AssertEqual(Path.Combine(binDir, "dxgi.dll"), subRes.OptiBinaryPath, "exe-subdir binary path");
+
                 // missing root
                 var missingGame = new GameEntry { Id = "epic:missing", Name = "Missing", RootPath = Path.Combine(dir, "NoSuchGame") };
                 var missingRes = TargetResolver.ResolveGame(missingGame);

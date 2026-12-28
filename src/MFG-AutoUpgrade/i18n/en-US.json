@@ -113,6 +113,8 @@
   "install.releaseError": "{0}: {1}",
   "install.releaseErrorHint": "Check your network or proxy settings (Settings can switch between direct, system and manual proxy). Local status and restore features still work.",
   "install.companion.optionalTag": "optional",
+  "install.companion.showExplain": "Show companion OptiScaler notes",
+  "install.companion.hideExplain": "Hide notes",
   "install.companion.preview": "Current: {0}\n{1} will be replaced with: {2}. The official binary is backed up first for one-click restore.",
   "install.companion.versionMismatch": "Hint: pair the companion build with the same MFG Unlocker version (the selected MFG Unlocker corresponds to {0}, selected companion is {1}).",
   "install.companion.deprecatedHint": "Note: the upstream documentation marks this companion build as deprecated; only some legacy features remain.",

@@ -113,6 +113,8 @@
   "install.releaseError": "{0}：{1}",
   "install.releaseErrorHint": "请检查网络或代理设置（顶部设置可切换直连 / 跟随系统 / 手动代理）；本地状态查看与还原功能不受影响。",
   "install.companion.optionalTag": "可选",
+  "install.companion.showExplain": "查看配套 OptiScaler 说明",
+  "install.companion.hideExplain": "收起说明",
   "install.companion.preview": "当前：{0}\n将把 {1} 替换为：{2}；替换前会先备份官方原版用于一键还原。",
   "install.companion.versionMismatch": "提示：建议搭配与 MFG Unlocker 同版本的配套构建（当前 MFG 选择对应 {0}，所选为 {1}）。",
   "install.companion.deprecatedHint": "注意：该配套版本已被上游文档标记为弃用，仅保留部分旧功能。",
