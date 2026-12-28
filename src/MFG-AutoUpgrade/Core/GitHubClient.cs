@@ -1,0 +1,262 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace MFG.AutoUpgrade.Core
+{
+    public class GitHubException : Exception
+    {
+        public int StatusCode { get; private set; }
+        public bool IsRateLimit { get; private set; }
+        public bool IsNetwork { get; private set; }
+        public string ProxyMode { get; private set; }
+
+        public GitHubException(string message, int statusCode, bool rateLimit, bool network, string proxyMode)
+            : base(message)
+        {
+            StatusCode = statusCode;
+            IsRateLimit = rateLimit;
+            IsNetwork = network;
+            ProxyMode = proxyMode;
+        }
+
+        public string Key
+        {
+            get
+            {
+                if (IsRateLimit) return "error.github.rateLimit";
+                if (IsNetwork) return "error.github.network";
+                return "error.github.http";
+            }
+        }
+    }
+
+    public class DownloadProgress
+    {
+        public string AssetName = "";
+        public long BytesReceived;
+        public long? TotalBytes;
+    }
+
+    public class DownloadedAsset
+    {
+        public string FilePath = "";
+        public string Sha256 = "";
+    }
+
+    public class GitHubClient : IDisposable
+    {
+        readonly HttpClient _http;
+        readonly string _proxyMode;
+        readonly string _userAgent;
+        public const int MaxAttempts = 3;
+
+        public GitHubClient(string proxyMode, string manualProxy, string userAgent)
+            : this(CreateHandler(proxyMode, manualProxy), proxyMode, userAgent)
+        {
+        }
+
+        public GitHubClient(HttpMessageHandler handler, string proxyMode, string userAgent)
+        {
+            _proxyMode = string.IsNullOrEmpty(proxyMode) ? "direct" : proxyMode;
+            _userAgent = string.IsNullOrEmpty(userAgent) ? "MFG-AutoUpgrade" : userAgent;
+            _http = new HttpClient(handler ?? new HttpClientHandler(), true);
+            _http.Timeout = TimeSpan.FromSeconds(100);
+        }
+
+        public static HttpClientHandler CreateHandler(string proxyMode, string manualProxy)
+        {
+            var handler = new HttpClientHandler();
+            if (proxyMode == "manual")
+            {
+                handler.UseProxy = true;
+                handler.Proxy = new WebProxy(new Uri((manualProxy ?? SettingsStore.DefaultManualProxy).Trim()));
+            }
+            else if (proxyMode == "system")
+            {
+                handler.UseProxy = true;
+                handler.Proxy = null;
+            }
+            else
+            {
+                handler.UseProxy = false;
+            }
+            try { handler.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate; } catch { }
+            return handler;
+        }
+
+        public async Task<List<ReleaseInfo>> FetchReleasesAsync(string owner, string repo, CancellationToken ct)
+        {
+            var all = new List<ReleaseInfo>();
+            for (int page = 1; page <= 10; page++)
+            {
+                var url = "https://api.github.com/repos/" + owner + "/" + repo + "/releases?per_page=100&page=" + page;
+                var text = await GetStringAsync(url, "application/vnd.github+json", ct).ConfigureAwait(false);
+                object parsed;
+                try { parsed = Json.Parse(text); }
+                catch (Exception ex) { throw new GitHubException("Invalid JSON response: " + ex.Message, 200, false, false, _proxyMode); }
+                var arr = Json.AsArray(parsed);
+                if (arr == null) throw new GitHubException("Unexpected response from GitHub API", 200, false, false, _proxyMode);
+                foreach (var item in arr)
+                {
+                    var rel = ReleaseCache.FromGitHubObject(Json.AsObject(item));
+                    if (rel != null) all.Add(rel);
+                }
+                if (arr.Length < 100) break;
+            }
+            all.Sort(ComponentCatalog.CompareNewestFirst);
+            return all;
+        }
+
+        async Task<string> GetStringAsync(string url, string accept, CancellationToken ct)
+        {
+            using (var response = await SendAsync(delegate
+            {
+                var request = new HttpRequestMessage(HttpMethod.Get, url);
+                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
+                return request;
+            }, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false))
+            {
+                return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            }
+        }
+
+        async Task<HttpResponseMessage> SendAsync(Func<HttpRequestMessage> requestFactory, HttpCompletionOption option, CancellationToken ct)
+        {
+            Exception last = null;
+            for (int attempt = 1; attempt <= MaxAttempts; attempt++)
+            {
+                ct.ThrowIfCancellationRequested();
+                HttpResponseMessage response = null;
+                try
+                {
+                    var request = requestFactory();
+                    request.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
+                    response = await _http.SendAsync(request, option, ct).ConfigureAwait(false);
+                    if (response.IsSuccessStatusCode) return response;
+                    var code = (int)response.StatusCode;
+                    var reason = response.ReasonPhrase ?? "";
+                    response.Dispose();
+                    if (code == 403 || code == 429)
+                    {
+                        throw new GitHubException("HTTP " + code + " " + reason, code, true, false, _proxyMode);
+                    }
+                    if (code >= 500 && attempt < MaxAttempts)
+                    {
+                        await Task.Delay(500 * attempt, ct).ConfigureAwait(false);
+                        continue;
+                    }
+                    throw new GitHubException("HTTP " + code + " " + reason, code, false, false, _proxyMode);
+                }
+                catch (GitHubException)
+                {
+                    throw;
+                }
+                catch (OperationCanceledException)
+                {
+                    if (ct.IsCancellationRequested) throw;
+                    if (response != null) { try { response.Dispose(); } catch { } }
+                    last = new TimeoutException("Request timed out");
+                    if (attempt >= MaxAttempts) break;
+                    await Task.Delay(500 * attempt, ct).ConfigureAwait(false);
+                }
+                catch (HttpRequestException ex)
+                {
+                    if (response != null) { try { response.Dispose(); } catch { } }
+                    last = ex;
+                    if (attempt >= MaxAttempts) break;
+                    await Task.Delay(500 * attempt, ct).ConfigureAwait(false);
+                }
+            }
+            var detail = last != null ? last.Message : "network error";
+            throw new GitHubException(detail, 0, false, true, _proxyMode);
+        }
+
+        public async Task<DownloadedAsset> EnsureAssetAsync(string owner, string repo, string tag, ReleaseAsset asset, string downloadCacheDir, IProgress<DownloadProgress> progress, CancellationToken ct)
+        {
+            if (asset == null) throw new ArgumentNullException("asset");
+            if (!FileSystemUtil.IsSafeFileName(asset.Name)) throw new IOException("Unsafe asset name: " + asset.Name);
+            var expectedSha = asset.Sha256Hex;
+            var tagSegment = FileSystemUtil.SanitizeSegment(tag);
+            var dir = Path.Combine(Path.Combine(Path.Combine(downloadCacheDir, owner), repo), tagSegment);
+            var cachePath = Path.Combine(dir, asset.Name);
+
+            if (File.Exists(cachePath))
+            {
+                var info = new FileInfo(cachePath);
+                if (asset.Size <= 0 || info.Length == asset.Size)
+                {
+                    var existingSha = FileSystemUtil.Sha256File(cachePath);
+                    if (expectedSha.Length == 0 || string.Equals(existingSha, expectedSha, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return new DownloadedAsset { FilePath = cachePath, Sha256 = existingSha };
+                    }
+                }
+            }
+
+            Directory.CreateDirectory(dir);
+            var temp = cachePath + ".part-" + Guid.NewGuid().ToString("N");
+            var url = !string.IsNullOrEmpty(asset.BrowserDownloadUrl) ? asset.BrowserDownloadUrl : asset.ApiUrl;
+            if (string.IsNullOrEmpty(url)) throw new IOException("Asset has no download URL: " + asset.Name);
+            try
+            {
+                await DownloadToFileAsync(url, temp, asset.Name, progress, ct).ConfigureAwait(false);
+                if (asset.Size > 0)
+                {
+                    var length = new FileInfo(temp).Length;
+                    if (length != asset.Size)
+                        throw new IOException("Size mismatch for " + asset.Name + ": expected " + asset.Size + ", got " + length);
+                }
+                var sha = FileSystemUtil.Sha256File(temp);
+                if (expectedSha.Length > 0 && !string.Equals(sha, expectedSha, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("SHA-256 mismatch for " + asset.Name);
+                FileSystemUtil.AtomicReplace(temp, cachePath);
+                return new DownloadedAsset { FilePath = cachePath, Sha256 = sha };
+            }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            }
+        }
+
+        async Task DownloadToFileAsync(string url, string destinationPath, string assetName, IProgress<DownloadProgress> progress, CancellationToken ct)
+        {
+            using (var response = await SendAsync(delegate
+            {
+                var request = new HttpRequestMessage(HttpMethod.Get, url);
+                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
+                return request;
+            }, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+            using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+            using (var file = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                var total = response.Content.Headers.ContentLength;
+                var buffer = new byte[81920];
+                long received = 0;
+                while (true)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var read = await stream.ReadAsync(buffer, 0, buffer.Length, ct).ConfigureAwait(false);
+                    if (read <= 0) break;
+                    await file.WriteAsync(buffer, 0, read, ct).ConfigureAwait(false);
+                    received += read;
+                    if (progress != null)
+                    {
+                        progress.Report(new DownloadProgress { AssetName = assetName, BytesReceived = received, TotalBytes = total });
+                    }
+                }
+                await file.FlushAsync(ct).ConfigureAwait(false);
+            }
+        }
+
+        public void Dispose()
+        {
+            _http.Dispose();
+        }
+    }
+}

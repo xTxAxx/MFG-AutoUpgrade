@@ -1,0 +1,40 @@
+name: build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Run Core sandbox tests
+        run: dotnet run --project tests\MFG-AutoUpgrade.Tests\MFG-AutoUpgrade.Tests.csproj -c Release
+
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build release exe
+        run: dotnet build src\MFG-AutoUpgrade\MFG-AutoUpgrade.csproj -c Release
+      - name: Collect single-file artifact
+        shell: pwsh
+        run: |
+          $exe = "src\MFG-AutoUpgrade\bin\Release\net48\MFG-AutoUpgrade.exe"
+          if (-not (Test-Path $exe)) { throw "Expected output not found: $exe" }
+          $extra = Get-ChildItem "src\MFG-AutoUpgrade\bin\Release\net48" -File | Where-Object { $_.Name -in @("MFG-AutoUpgrade.exe.config", "MFG-AutoUpgrade.pdb") }
+          if ($extra) { Write-Host "Unexpected companion files:" $extra.Name }
+          New-Item -ItemType Directory -Force -Path artifact | Out-Null
+          Copy-Item $exe artifact\MFG-AutoUpgrade.exe
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MFG-AutoUpgrade
+          path: artifact/MFG-AutoUpgrade.exe
+          if-no-files-found: error

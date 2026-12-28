@@ -1,0 +1,1587 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using MFG.AutoUpgrade.Core;
+
+namespace MFG.AutoUpgrade.UI
+{
+    public partial class MainWindow : Window
+    {
+        readonly AppServices _svc;
+        readonly I18n _t;
+        bool _selectingRedOtter = true;
+        string _selectedGameKey;
+        bool _suppressSelection;
+        bool _busy;
+        bool _refreshing;
+        bool _refreshAgain;
+        bool _closing;
+        bool _initialized;
+
+        readonly Dictionary<string, List<ReleaseInfo>> _releases = new Dictionary<string, List<ReleaseInfo>>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, string> _releaseErrors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, DateTimeOffset> _releaseFetchedAt = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
+        bool _releasesLoading;
+        CancellationTokenSource _releaseCts;
+        CancellationTokenSource _opCts;
+
+        // Local snapshot state
+        RedOtterValidation _redOtterValidation;
+        LibraryResult _library;
+        Dictionary<string, GameResolution> _resolutions = new Dictionary<string, GameResolution>(StringComparer.OrdinalIgnoreCase);
+        InstallTarget _currentTarget;
+        TargetScan _currentScan;
+
+        // Selection memory (per target + component)
+        readonly Dictionary<string, string> _selectedTags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, bool> _pluginEnabled = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, bool> _companionEnabled = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+        // Install panel controls (rebuilt on every details render)
+        CheckBox _mfgCheck, _fmCheck, _xefgCheck, _companionCheck;
+        ComboBox _mfgCombo, _fmCombo, _xefgCombo, _companionCombo;
+        TextBlock _mfgPreview, _fmPreview, _xefgPreview, _companionPreview;
+        Button _installButton, _cancelInstallButton, _restoreButton;
+        ProgressBar _progressBar;
+        TextBlock _progressText;
+        StackPanel _progressPanel;
+
+        public MainWindow(AppServices services)
+        {
+            _svc = services;
+            _t = services.I18n;
+            InitializeComponent();
+            DataContext = Loc.Instance;
+            VersionText.Text = _svc.Version;
+            Loaded += OnWindowLoaded;
+            Closing += OnWindowClosing;
+            StateChanged += OnWindowStateChanged;
+            _svc.I18n.Changed += OnLanguageChanged;
+        }
+
+        // ------------------------------------------------------------------ lifecycle
+
+        async void OnWindowLoaded(object sender, RoutedEventArgs e)
+        {
+            ApplyWindowPlacement();
+            ClampToWorkArea();
+            _initialized = true;
+            LoadCachedReleases();
+            await RefreshLocalAsync();
+            _ = LoadReleasesAsync();
+        }
+
+        void OnWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)
+        {
+            _closing = true;
+            try { if (_releaseCts != null) _releaseCts.Cancel(); } catch { }
+            try { if (_opCts != null) _opCts.Cancel(); } catch { }
+            SaveWindowPlacement();
+        }
+
+        void OnWindowStateChanged(object sender, EventArgs e)
+        {
+            if (MaxBtn == null) return;
+            var maximized = WindowState == WindowState.Maximized;
+            UiAttach.SetIcon(MaxBtn, maximized ? UiAttach.CaptionRestoreGlyph : UiAttach.CaptionMaxGlyph);
+        }
+
+        void ApplyWindowPlacement()
+        {
+            var w = _svc.Settings.Window;
+            if (w == null) return;
+            try
+            {
+                var left = SystemParameters.VirtualScreenLeft;
+                var top = SystemParameters.VirtualScreenTop;
+                var width = SystemParameters.VirtualScreenWidth;
+                var height = SystemParameters.VirtualScreenHeight;
+                if (w.Width >= MinWidth && w.Height >= MinHeight && w.Left + 80 > left && w.Left < left + width - 80 && w.Top >= top - 20 && w.Top < top + height - 80)
+                {
+                    WindowStartupLocation = WindowStartupLocation.Manual;
+                    Left = w.Left;
+                    Top = w.Top;
+                    Width = w.Width;
+                    Height = w.Height;
+                }
+                if (w.Maximized) WindowState = WindowState.Maximized;
+            }
+            catch { }
+        }
+
+        void ClampToWorkArea()
+        {
+            if (WindowState != WindowState.Normal) return;
+            try
+            {
+                var area = SystemParameters.WorkArea;
+                if (Width > area.Width) Width = Math.Max(MinWidth, area.Width);
+                if (Height > area.Height) Height = Math.Max(MinHeight, area.Height);
+                if (Left < area.Left) Left = area.Left;
+                if (Top < area.Top) Top = area.Top;
+                if (Left + Width > area.Right) Left = Math.Max(area.Left, area.Right - Width);
+                if (Top + Height > area.Bottom) Top = Math.Max(area.Top, area.Bottom - Height);
+            }
+            catch { }
+        }
+
+        void SaveWindowPlacement()
+        {
+            try
+            {
+                Rect rect = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+                if (rect.Width >= MinWidth && rect.Height >= MinHeight)
+                {
+                    _svc.Settings.Window = new WindowPlacement
+                    {
+                        Left = rect.Left,
+                        Top = rect.Top,
+                        Width = rect.Width,
+                        Height = rect.Height,
+                        Maximized = WindowState == WindowState.Maximized
+                    };
+                }
+                _svc.SaveSettings();
+            }
+            catch { }
+        }
+
+        void OnLanguageChanged()
+        {
+            if (_closing) return;
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_closing) return;
+                Loc.Instance.RefreshAll();
+                RenderAll();
+            }));
+        }
+
+        // ------------------------------------------------------------------ title bar handlers
+
+        void OnMinClick(object sender, RoutedEventArgs e)
+        {
+            WindowState = WindowState.Minimized;
+        }
+
+        void OnMaxClick(object sender, RoutedEventArgs e)
+        {
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        }
+
+        void OnCloseClick(object sender, RoutedEventArgs e)
+        {
+            Close();
+        }
+
+        async void OnRefreshClick(object sender, RoutedEventArgs e)
+        {
+            if (_busy || _refreshing) return;
+            Status(T("status.refreshing"));
+            await RefreshLocalAsync();
+            await LoadReleasesAsync();
+            Status(T("status.refreshed"));
+        }
+
+        async void OnSettingsClick(object sender, RoutedEventArgs e)
+        {
+            if (_busy) return;
+            if (SettingsDialog.ShowDialog(this, _svc))
+            {
+                Loc.Instance.RefreshAll();
+                RenderAll();
+                await RefreshLocalAsync();
+            }
+        }
+
+        async void OnSelectRedOtterClick(object sender, RoutedEventArgs e)
+        {
+            if (_busy) return;
+            string dir, error;
+            if (!RedOtterPicker.Pick(this, _t, out dir, out error))
+            {
+                if (!string.IsNullOrEmpty(error))
+                    Dialogs.ShowMessage(this, _t.T("dialog.selectRedOtter.title"), error, true);
+                return;
+            }
+            _svc.Settings.RedOtterDir = dir;
+            _svc.SaveSettings();
+            _svc.Log.Info("RedOtter directory selected: " + dir);
+            _selectingRedOtter = true;
+            _selectedGameKey = null;
+            await RefreshLocalAsync();
+            UpdateRedOtterCard();
+        }
+
+        async void OnRedOtterCardClick(object sender, MouseButtonEventArgs e)
+        {
+            if (_busy || _selectingRedOtter) return;
+            _selectingRedOtter = true;
+            _selectedGameKey = null;
+            ClearGameSelectionVisual();
+            await RefreshLocalAsync();
+        }
+
+        async void OnGameSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressSelection || _busy) return;
+            var item = GameList.SelectedItem as ListBoxItem;
+            var key = item != null ? item.Tag as string : null;
+            if (key == null) return;
+            _selectingRedOtter = false;
+            _selectedGameKey = key;
+            await RefreshLocalAsync();
+        }
+
+        void ClearGameSelectionVisual()
+        {
+            _suppressSelection = true;
+            GameList.SelectedItem = null;
+            _suppressSelection = false;
+        }
+
+        // ------------------------------------------------------------------ helpers
+
+        string T(string key, params object[] args)
+        {
+            return _t.T(key, args);
+        }
+
+        void Status(string text)
+        {
+            StatusText.Text = text ?? "";
+        }
+
+        string EffectiveLibraryPath()
+        {
+            var configured = (_svc.Settings.LibraryPath ?? "").Trim();
+            if (configured.Length > 0) return configured;
+            return LibraryReader.DefaultLibraryPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        }
+
+        static TextBlock Lbl(string text, string styleKey, Thickness? margin = null)
+        {
+            var block = new TextBlock { Text = text ?? "" };
+            block.SetResourceReference(FrameworkElement.StyleProperty, styleKey);
+            if (margin.HasValue) block.Margin = margin.Value;
+            return block;
+        }
+
+        static TextBlock LblColor(string text, string styleKey, string colorKey, Thickness? margin = null)
+        {
+            var block = Lbl(text, styleKey, margin);
+            block.SetResourceReference(TextBlock.ForegroundProperty, colorKey);
+            return block;
+        }
+
+        static Border Card()
+        {
+            var border = new Border();
+            border.SetResourceReference(FrameworkElement.StyleProperty, "CardStyle");
+            return border;
+        }
+
+        static Border Banner(string styleKey)
+        {
+            var border = new Border();
+            border.SetResourceReference(FrameworkElement.StyleProperty, styleKey);
+            return border;
+        }
+
+        TextBlock InstallRequestError(AssetSelection sel)
+        {
+            var text = T(sel.ErrorKey);
+            if (!string.IsNullOrEmpty(sel.ErrorDetail)) text = T("error.detailSimple", text, sel.ErrorDetail);
+            return text;
+        }
+
+        ReleaseInfo SelectedReleaseInfo(ComboBox combo)
+        {
+            var entry = combo != null ? combo.SelectedItem as ComboEntry : null;
+            return entry != null ? entry.Value as ReleaseInfo : null;
+        }
+
+        void FillReleaseCombo(ComboBox combo, string componentKey, string targetKey, string installedTagHint)
+        {
+            combo.DisplayMemberPath = "Label";
+            combo.Items.Clear();
+            List<ReleaseInfo> list;
+            _releases.TryGetValue(componentKey, out list);
+            var filtered = ComponentCatalog.FilterReleases(componentKey, list);
+            string memo;
+            _selectedTags.TryGetValue(targetKey + "|" + componentKey, out memo);
+            int selectIndex = 0;
+            if (memo != null)
+            {
+                for (int i = 0; i < filtered.Count; i++)
+                {
+                    if (string.Equals(filtered[i].Tag, memo, StringComparison.OrdinalIgnoreCase)) { selectIndex = i; break; }
+                }
+            }
+            foreach (var rel in filtered)
+            {
+                var display = rel.Tag;
+                if (rel.Prerelease) display += "  ·  " + T("release.prerelease");
+                if (rel.PublishedAt > DateTimeOffset.MinValue) display += "  ·  " + rel.PublishedAt.ToLocalTime().ToString("yyyy-MM-dd");
+                combo.Items.Add(new ComboEntry(display, rel));
+            }
+            if (filtered.Count > 0)
+            {
+                combo.SelectedIndex = selectIndex;
+                if (memo == null && installedTagHint != null)
+                {
+                    for (int i = 0; i < filtered.Count; i++)
+                    {
+                        if (string.Equals(filtered[i].Tag, installedTagHint, StringComparison.OrdinalIgnoreCase)) { combo.SelectedIndex = i; break; }
+                    }
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ data loading
+
+        void LoadCachedReleases()
+        {
+            foreach (var def in ComponentCatalog.All)
+            {
+                var entry = ReleaseCache.Load(_svc.Paths.ReleaseCacheDir, def.Owner, def.Repo, _svc.Log);
+                if (entry == null) continue;
+                _releases[def.Key] = entry.Releases;
+                _releaseFetchedAt[def.Key] = entry.FetchedAt;
+            }
+        }
+
+        async Task LoadReleasesAsync()
+        {
+            if (_releasesLoading) return;
+            _releasesLoading = true;
+            _releaseErrors.Clear();
+            var cts = new CancellationTokenSource();
+            _releaseCts = cts;
+            try
+            {
+                foreach (var def in ComponentCatalog.All)
+                {
+                    if (cts.IsCancellationRequested) break;
+                    try
+                    {
+                        var list = await _svc.Http.FetchReleasesAsync(def.Owner, def.Repo, cts.Token);
+                        ReleaseCache.Save(_svc.Paths.ReleaseCacheDir, def.Owner, def.Repo, list, _svc.Log);
+                        _releases[def.Key] = list;
+                        _releaseFetchedAt[def.Key] = DateTimeOffset.UtcNow;
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex)
+                    {
+                        _svc.Log.Warn("Release fetch failed for " + def.Key + ": " + ex.Message);
+                        _releaseErrors[def.Key] = DescribeException(ex);
+                    }
+                }
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                _releasesLoading = false;
+                _releaseCts = null;
+                if (!_closing) await RefreshLocalAsync();
+            }
+        }
+
+        class LocalSnapshot
+        {
+            public RedOtterValidation Validation;
+            public LibraryResult Library;
+            public Dictionary<string, GameResolution> Resolutions = new Dictionary<string, GameResolution>(StringComparer.OrdinalIgnoreCase);
+            public Dictionary<string, TargetScan> GameScans = new Dictionary<string, TargetScan>(StringComparer.OrdinalIgnoreCase);
+            public Dictionary<string, bool> RunningByGame = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            public InstallTarget Target;
+            public TargetScan Scan;
+            public bool SelectedGameExists;
+        }
+
+        LocalSnapshot ComputeLocal(bool selectingRed, string gameKey, StateData state, Dictionary<string, List<ReleaseInfo>> releases)
+        {
+            var snap = new LocalSnapshot();
+            snap.Validation = RedOtterValidator.Validate(_svc.Settings.RedOtterDir);
+            snap.Library = LibraryReader.Load(EffectiveLibraryPath());
+            if (snap.Library.Loaded)
+            {
+                foreach (var game in snap.Library.Games)
+                {
+                    var res = TargetResolver.ResolveGame(game);
+                    snap.Resolutions[game.InternalKey] = res;
+                }
+            }
+            foreach (var pair in snap.Resolutions)
+            {
+                if (!pair.Value.Eligible) continue;
+                try
+                {
+                    var t = pair.Value.ToTarget();
+                    snap.GameScans[pair.Key] = TargetInspector.Scan(t, state, releases, _svc.Paths.DataDir);
+                    snap.RunningByGame[pair.Key] = ProcessDetector.IsGameRunning(pair.Value.GameRoot);
+                }
+                catch { }
+            }
+            snap.SelectedGameExists = gameKey != null && snap.Resolutions.ContainsKey(gameKey);
+            InstallTarget target = null;
+            if (!selectingRed && snap.SelectedGameExists)
+            {
+                var res = snap.Resolutions[gameKey];
+                if (res.Eligible) target = res.ToTarget();
+            }
+            else if (snap.Validation.Valid)
+            {
+                target = TargetResolver.ResolveRedOtter(snap.Validation.Dir);
+            }
+            snap.Target = target;
+            if (target != null)
+            {
+                try { snap.Scan = TargetInspector.Scan(target, state, releases, _svc.Paths.DataDir); }
+                catch (Exception ex) { _svc.Log.Error("Target scan failed", ex); }
+            }
+            return snap;
+        }
+
+        async Task RefreshLocalSilentAsync()
+        {
+            var selectingRed = _selectingRedOtter;
+            var gameKey = _selectedGameKey;
+            var state = _svc.State.Data;
+            var releasesSnapshot = new Dictionary<string, List<ReleaseInfo>>(_releases, StringComparer.OrdinalIgnoreCase);
+            var snap = await Task.Run(delegate { return ComputeLocal(selectingRed, gameKey, state, releasesSnapshot); });
+            ApplySnapshot(snap, selectingRed, gameKey);
+        }
+
+        async Task RefreshLocalAsync()
+        {
+            if (_refreshing)
+            {
+                _refreshAgain = true;
+                return;
+            }
+            _refreshing = true;
+            try
+            {
+                do
+                {
+                    _refreshAgain = false;
+                    var selectingRed = _selectingRedOtter;
+                    var gameKey = _selectedGameKey;
+                    var state = _svc.State.Data;
+                    var releasesSnapshot = new Dictionary<string, List<ReleaseInfo>>(_releases, StringComparer.OrdinalIgnoreCase);
+                    LocalSnapshot snap;
+                    try
+                    {
+                        snap = await Task.Run(delegate { return ComputeLocal(selectingRed, gameKey, state, releasesSnapshot); });
+                    }
+                    catch (Exception ex)
+                    {
+                        _svc.Log.Error("Local scan failed", ex);
+                        Status(DescribeException(ex));
+                        break;
+                    }
+                    ApplySnapshot(snap, selectingRed, gameKey);
+                    if (!selectingRed && !snap.SelectedGameExists)
+                    {
+                        _selectingRedOtter = true;
+                        _selectedGameKey = null;
+                    }
+                    RenderAll();
+                } while (_refreshAgain);
+            }
+            finally
+            {
+                _refreshing = false;
+            }
+        }
+
+        void ApplySnapshot(LocalSnapshot snap, bool selectingRed, string gameKey)
+        {
+            _redOtterValidation = snap.Validation;
+            _library = snap.Library;
+            _resolutions = snap.Resolutions;
+            _gameScans = snap.GameScans;
+            _gameRunning = snap.RunningByGame;
+            _currentTarget = snap.Target;
+            _currentScan = snap.Scan;
+        }
+
+        Dictionary<string, TargetScan> _gameScans = new Dictionary<string, TargetScan>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, bool> _gameRunning = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+        // ------------------------------------------------------------------ rendering
+
+        void RenderAll()
+        {
+            if (!_initialized) return;
+            Loc.Instance.RefreshAll();
+            UpdateRedOtterCard();
+            RenderGameList();
+            RenderDetails();
+            UpdateFooter();
+        }
+
+        void UpdateFooter()
+        {
+            var dataDir = _svc.Paths.DataDir + (_svc.Paths.UsedFallback ? "  " + T("settings.data.fallbackShort") : "");
+            DataDirText.Text = T("status.dataDir", dataDir);
+            StatusText.Text = StatusText.Text ?? "";
+        }
+
+        void UpdateRedOtterCard()
+        {
+            var validation = _redOtterValidation ?? RedOtterValidator.Validate(_svc.Settings.RedOtterDir);
+            RedOtterPathText.Text = string.IsNullOrWhiteSpace(_svc.Settings.RedOtterDir) ? T("redotter.none") : _svc.Settings.RedOtterDir;
+            if (validation.Valid)
+            {
+                RedOtterStatusText.Text = T("redotter.valid");
+                RedOtterStatusText.SetResourceReference(TextBlock.ForegroundProperty, "ThemeSuccess");
+            }
+            else
+            {
+                RedOtterStatusText.Text = string.IsNullOrWhiteSpace(_svc.Settings.RedOtterDir)
+                    ? T("redotter.noneHint")
+                    : T("redotter.invalid", validation.MissingSummary);
+                RedOtterStatusText.SetResourceReference(TextBlock.ForegroundProperty, "ThemeWarning");
+            }
+            RedOtterCard.SetResourceReference(Border.BackgroundProperty, _selectingRedOtter ? "ThemeSelected" : "ThemeCardBg");
+            RedOtterCard.SetResourceReference(Border.BorderBrushProperty, _selectingRedOtter ? "ThemeAccentBorder" : "ThemeHairline");
+        }
+
+        string RedOtterStatusLabel(GameResolution res)
+        {
+            if (res == null) return T("game.redotter.notInstalled");
+            if (res.Status == "missing-root") return T("game.pathMissing");
+            if (res.Status == "no-record") return T("game.redotter.notInstalled");
+            if (res.Status == "inapplicable") return T("status.inapplicableMode", string.IsNullOrEmpty(res.InstallMode) ? "?" : res.InstallMode);
+            if (res.Status == "incomplete") return T("game.redotter.incomplete");
+            return T("game.redotter.installed");
+        }
+
+        void RenderGameList()
+        {
+            _suppressSelection = true;
+            GameList.Items.Clear();
+            int count = 0;
+            int selectIndex = -1;
+            if (_library != null && _library.Loaded)
+            {
+                for (int i = 0; i < _library.Games.Count; i++)
+                {
+                    var game = _library.Games[i];
+                    GameResolution res;
+                    _resolutions.TryGetValue(game.InternalKey, out res);
+                    TargetScan scan;
+                    _gameScans.TryGetValue(game.InternalKey, out scan);
+                    var content = BuildGameItemContent(game, res, scan);
+                    var item = new ListBoxItem { Content = content, Tag = game.InternalKey };
+                    if (_busy) item.IsEnabled = false;
+                    GameList.Items.Add(item);
+                    if (!_selectingRedOtter && string.Equals(game.InternalKey, _selectedGameKey, StringComparison.OrdinalIgnoreCase)) selectIndex = i;
+                    count++;
+                }
+            }
+            if (selectIndex >= 0) GameList.SelectedIndex = selectIndex;
+            _suppressSelection = false;
+            GameCountText.Text = _library != null && _library.Loaded ? T("sidebar.gameCount", count) : "";
+            if (_library == null)
+            {
+                LibraryInfoText.Text = "";
+            }
+            else if (!_library.Loaded)
+            {
+                LibraryInfoText.Text = T("library.error", _library.Path, T(_library.ErrorKey ?? "error.library.invalid"));
+            }
+            else
+            {
+                LibraryInfoText.Text = T("library.loaded", _library.Path, count);
+                LibraryInfoText.ToolTip = _library.Path;
+            }
+        }
+
+        UIElement BuildGameItemContent(GameEntry game, GameResolution res, TargetScan scan)
+        {
+            var stack = new StackPanel();
+            var titleRow = new DockPanel();
+            bool running;
+            _gameRunning.TryGetValue(game.InternalKey, out running);
+            if (running)
+            {
+                var runBadge = LblColor(T("game.running"), "FaintText", "ThemeWarning");
+                DockPanel.SetDock(runBadge, Dock.Right);
+                titleRow.Children.Add(runBadge);
+            }
+            var name = string.IsNullOrWhiteSpace(game.Name) ? T("game.unnamed") : game.Name;
+            var nameBlock = Lbl(name, "RowTitleText");
+            nameBlock.TextTrimming = TextTrimming.CharacterEllipsis;
+            titleRow.Children.Add(nameBlock);
+            stack.Children.Add(titleRow);
+
+            var meta = (string.IsNullOrEmpty(game.Source) ? "" : game.Source + "  ·  ") + RedOtterStatusLabel(res);
+            stack.Children.Add(Lbl(meta, "CaptionText", new Thickness(0, 2, 0, 0)));
+
+            if (res != null && res.Eligible)
+            {
+                var summary = BuildScanSummary(scan);
+                stack.Children.Add(Lbl(summary, "FaintText", new Thickness(0, 4, 0, 0)));
+            }
+            if (res == null || !res.Eligible)
+            {
+                stack.Opacity = 0.78;
+            }
+            return stack;
+        }
+
+        string BuildScanSummary(TargetScan scan)
+        {
+            if (scan == null) return "";
+            var parts = new List<string>();
+            if (scan.MfgInstallations.Count > 0)
+            {
+                var first = scan.MfgInstallations[0];
+                parts.Add("MFG " + (first.Versioned ? first.Tag : T("version.manual")));
+                if (scan.HasMultipleMfg) parts.Add(T("status.mfgConflictShort"));
+            }
+            foreach (var key in new[] { ComponentKeys.DlssgToXefg, ComponentKeys.XefgAco })
+            {
+                var providers = scan.ProvidersOf(key);
+                if (providers.Count > 0)
+                {
+                    var p = providers[0];
+                    parts.Add(T("component." + key) + " " + (string.IsNullOrEmpty(p.Tag) ? T("version.unknown") : p.Tag));
+                }
+            }
+            if (scan.Binary != null)
+            {
+                if (scan.Binary.Kind == "companion") parts.Add(T("status.binary.companion", scan.Binary.CompanionTag ?? "?"));
+                else if (scan.Binary.Kind == "official") parts.Add(T("status.binary.official"));
+            }
+            if (parts.Count == 0) return T("status.noneInstalled");
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < parts.Count; i++)
+            {
+                if (i > 0) sb.Append("  ·  ");
+                sb.Append(parts[i]);
+            }
+            return sb.ToString();
+        }
+
+        void RenderDetails()
+        {
+            DetailsPanel.Children.Clear();
+            ResetPanelReferences();
+            if (_selectingRedOtter) RenderRedOtterDetails();
+            else RenderGameDetails();
+        }
+
+        void ResetPanelReferences()
+        {
+            _mfgCheck = _fmCheck = _xefgCheck = _companionCheck = null;
+            _mfgCombo = _fmCombo = _xefgCombo = _companionCombo = null;
+            _mfgPreview = _fmPreview = _xefgPreview = _companionPreview = null;
+            _installButton = _cancelInstallButton = _restoreButton = null;
+            _progressBar = null;
+            _progressText = null;
+            _progressPanel = null;
+        }
+
+        void RenderRedOtterDetails()
+        {
+            var header = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+            header.Children.Add(Lbl(T("details.redotter.title"), "PageTitleText"));
+            header.Children.Add(Lbl(T("details.redotter.subtitle"), "CaptionText", new Thickness(0, 4, 0, 0)));
+            DetailsPanel.Children.Add(header);
+
+            var validation = _redOtterValidation ?? RedOtterValidator.Validate(_svc.Settings.RedOtterDir);
+            if (!validation.Valid)
+            {
+                var box = Banner("WarningBoxStyle");
+                box.Margin = new Thickness(0, 0, 0, 14);
+                var stack = new StackPanel();
+                var reason = string.IsNullOrWhiteSpace(_svc.Settings.RedOtterDir)
+                    ? T("redotter.noneHint")
+                    : T("redotter.invalid", validation.MissingSummary);
+                stack.Children.Add(LblColor(reason, "BodyText", "ThemeWarning"));
+                stack.Children.Add(Lbl(T("redotter.invalidHint"), "CaptionText", new Thickness(0, 6, 0, 0)));
+                box.Child = stack;
+                DetailsPanel.Children.Add(box);
+                return;
+            }
+
+            if (_currentTarget == null || _currentScan == null)
+            {
+                var box = Banner("InfoBoxStyle");
+                var stack = new StackPanel();
+                stack.Children.Add(Lbl(T("details.redotter.waiting"), "BodyText"));
+                box.Child = stack;
+                DetailsPanel.Children.Add(box);
+                return;
+            }
+
+            DetailsPanel.Children.Add(BuildInfoCard(_currentTarget, null));
+            DetailsPanel.Children.Add(BuildStatusCard(_currentTarget, _currentScan));
+            DetailsPanel.Children.Add(BuildInstallCard(_currentTarget, _currentScan));
+            DetailsPanel.Children.Add(BuildRestoreCard());
+        }
+
+        void RenderGameDetails()
+        {
+            GameResolution res = null;
+            if (_selectedGameKey != null) _resolutions.TryGetValue(_selectedGameKey, out res);
+            var game = res != null ? res.Game : null;
+            var header = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+            var title = game != null && !string.IsNullOrWhiteSpace(game.Name) ? game.Name : T("game.unnamed");
+            header.Children.Add(Lbl(title, "PageTitleText"));
+            if (game != null)
+            {
+                var sub = (string.IsNullOrEmpty(game.Source) ? "" : game.Source + "  ·  ") + RedOtterStatusLabel(res);
+                header.Children.Add(Lbl(sub, "CaptionText", new Thickness(0, 4, 0, 0)));
+            }
+            DetailsPanel.Children.Add(header);
+
+            if (res == null)
+            {
+                var box = Banner("InfoBoxStyle");
+                box.Child = Lbl(T("game.notFound"), "BodyText");
+                DetailsPanel.Children.Add(box);
+                return;
+            }
+
+            DetailsPanel.Children.Add(BuildInfoCard(res.Eligible ? res.ToTarget() : null, res));
+
+            if (!res.Eligible)
+            {
+                var box = Banner("WarningBoxStyle");
+                box.Margin = new Thickness(0, 0, 0, 14);
+                var stack = new StackPanel();
+                string reason;
+                if (res.IneligibleReasonKey == "reason.inapplicable") reason = T("reason.inapplicable", string.IsNullOrEmpty(res.InstallMode) ? "?" : res.InstallMode);
+                else if (res.IneligibleReasonKey == "reason.pathMissing") reason = T("reason.pathMissing");
+                else reason = T("reason.notInstalled");
+                stack.Children.Add(LblColor(reason, "BodyText", "ThemeWarning"));
+                stack.Children.Add(Lbl(T("reason.readonlyHint"), "CaptionText", new Thickness(0, 6, 0, 0)));
+                box.Child = stack;
+                DetailsPanel.Children.Add(box);
+                return;
+            }
+
+            if (_currentTarget == null || _currentScan == null)
+            {
+                var box = Banner("InfoBoxStyle");
+                box.Child = Lbl(T("details.game.waiting"), "BodyText");
+                DetailsPanel.Children.Add(box);
+                return;
+            }
+
+            DetailsPanel.Children.Add(BuildStatusCard(_currentTarget, _currentScan));
+            DetailsPanel.Children.Add(BuildInstallCard(_currentTarget, _currentScan));
+            DetailsPanel.Children.Add(BuildRestoreCard());
+        }
+
+        void AddInfoRow(StackPanel parent, string label, params TextBlock[] values)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(148) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var labelBlock = Lbl(label, "CaptionText");
+            labelBlock.VerticalAlignment = VerticalAlignment.Top;
+            labelBlock.Margin = new Thickness(0, 2, 8, 0);
+            Grid.SetColumn(labelBlock, 0);
+            grid.Children.Add(labelBlock);
+            var stack = new StackPanel();
+            foreach (var value in values) stack.Children.Add(value);
+            Grid.SetColumn(stack, 1);
+            grid.Children.Add(stack);
+            parent.Children.Add(grid);
+        }
+
+        Border BuildInfoCard(InstallTarget target, GameResolution res)
+        {
+            var card = Card();
+            card.Margin = new Thickness(0, 0, 0, 14);
+            var stack = new StackPanel();
+            stack.Children.Add(Lbl(T("details.infoHeading"), "RowTitleText", new Thickness(0, 0, 0, 8)));
+
+            if (res != null && res.Game != null)
+            {
+                var game = res.Game;
+                AddInfoRow(stack, T("info.gamePath"), LblColor(string.IsNullOrEmpty(res.GameRoot) ? "-" : res.GameRoot, "MonoText", "ThemeInk"));
+                AddInfoRow(stack, T("info.source"), Lbl(string.IsNullOrEmpty(game.Source) ? "-" : game.Source, "BodyText"));
+                var libInstalled = game.LibraryInstalled.HasValue ? (game.LibraryInstalled.Value ? T("info.yes") : T("info.no")) : T("info.unknown");
+                AddInfoRow(stack, T("info.libraryInstalled"), Lbl(libInstalled, "BodyText"));
+                AddInfoRow(stack, T("info.installMode"), Lbl(string.IsNullOrEmpty(res.InstallMode) ? T("info.notInstalled") : res.InstallMode, "BodyText"));
+                AddInfoRow(stack, T("info.proxy"), Lbl(res.ProxyName ?? T("status.proxyUnknown"), "BodyText"));
+                AddInfoRow(stack, T("info.pluginDir"), LblColor(res.PluginDir, "MonoText", "ThemeInk"));
+                AddInfoRow(stack, T("info.customDir"), LblColor(res.CustomDir, "MonoText", "ThemeInk"));
+                bool running = false;
+                if (res.Eligible && !string.IsNullOrEmpty(_selectedGameKey)) _gameRunning.TryGetValue(_selectedGameKey, out running);
+                AddInfoRow(stack, T("info.running"), running ? LblColor(T("info.runningYes"), "BodyText", "ThemeWarning") : Lbl(T("info.runningNo"), "BodyText"));
+            }
+            else if (target != null)
+            {
+                AddInfoRow(stack, T("info.redOtterDir"), LblColor(target.Root, "MonoText", "ThemeInk"));
+                var roStatus = _redOtterValidation != null && _redOtterValidation.Valid ? T("redotter.valid") : T("redotter.invalidDetailsShort");
+                AddInfoRow(stack, T("info.redOtterStatus"), Lbl(roStatus, "BodyText"));
+                AddInfoRow(stack, T("info.pluginDir"), LblColor(target.PluginDir, "MonoText", "ThemeInk"));
+                AddInfoRow(stack, T("info.customDir"), LblColor(target.CustomDir, "MonoText", "ThemeInk"));
+            }
+            card.Child = stack;
+            return card;
+        }
+
+        Border BuildStatusCard(InstallTarget target, TargetScan scan)
+        {
+            var card = Card();
+            card.Margin = new Thickness(0, 0, 0, 14);
+            var stack = new StackPanel();
+            stack.Children.Add(Lbl(T("details.statusHeading"), "RowTitleText", new Thickness(0, 0, 0, 8)));
+
+            // MFG Unlocker
+            var mfgValues = new List<TextBlock>();
+            if (scan.MfgInstallations.Count == 0)
+            {
+                mfgValues.Add(Lbl(T("status.notInstalled"), "BodyText"));
+            }
+            else
+            {
+                if (scan.HasMultipleMfg) mfgValues.Add(LblColor(T("status.mfgConflict"), "BodyText", "ThemeWarning"));
+                foreach (var mfg in scan.MfgInstallations)
+                {
+                    string text;
+                    if (mfg.Versioned)
+                    {
+                        if (mfg.TagListed == false) text = T("status.mfgVersionUnlisted", mfg.Tag, mfg.FileName);
+                        else text = T("status.versionWithFile", mfg.Tag, mfg.FileName);
+                    }
+                    else
+                    {
+                        text = string.IsNullOrEmpty(mfg.PeVersion)
+                            ? T("status.manualVersionNoPe", mfg.FileName)
+                            : T("status.manualVersion", mfg.FileName, mfg.PeVersion);
+                    }
+                    mfgValues.Add(Lbl(text, "BodyText"));
+                }
+            }
+            AddInfoRow(stack, T("component." + ComponentKeys.MfgUnlocker), mfgValues.ToArray());
+
+            AddInfoRow(stack, T("component." + ComponentKeys.DlssgToXefg), ProviderLines(scan, ComponentKeys.DlssgToXefg));
+            AddInfoRow(stack, T("component." + ComponentKeys.XefgAco), ProviderLines(scan, ComponentKeys.XefgAco));
+
+            var manual = scan.ManualProviders();
+            if (manual.Count > 0)
+            {
+                var lines = new List<TextBlock>();
+                foreach (var p in manual) lines.Add(Lbl(T("status.manualProvider", p.FolderName), "BodyText"));
+                AddInfoRow(stack, T("status.manualProvidersLabel"), lines.ToArray());
+            }
+
+            // OptiScaler binary
+            var binaryLines = new List<TextBlock>();
+            var bin = scan.Binary ?? new BinaryInfo();
+            if (bin.Kind == "missing")
+            {
+                binaryLines.Add(Lbl(T("status.binary.missing"), "BodyText"));
+            }
+            else if (bin.Kind == "official")
+            {
+                binaryLines.Add(Lbl(T("status.binary.official"), "BodyText"));
+            }
+            else if (bin.Kind == "companion")
+            {
+                binaryLines.Add(Lbl(T("status.binary.companion", bin.CompanionTag ?? "?"), "BodyText"));
+            }
+            else
+            {
+                binaryLines.Add(Lbl(string.IsNullOrEmpty(bin.PeVersion) ? T("status.binary.unknown") : T("status.binary.unknownPe", bin.PeVersion), "BodyText"));
+            }
+            if (!string.IsNullOrEmpty(bin.Path))
+            {
+                var pathBlock = LblColor(bin.Path, "MonoText", "ThemeMuted");
+                binaryLines.Add(pathBlock);
+            }
+            AddInfoRow(stack, T("component." + ComponentKeys.OptiCompanion), binaryLines.ToArray());
+
+            card.Child = stack;
+            return card;
+        }
+
+        TextBlock[] ProviderLines(TargetScan scan, string componentKey)
+        {
+            var providers = scan.ProvidersOf(componentKey);
+            if (providers.Count == 0) return new[] { Lbl(T("status.notInstalled"), "BodyText") };
+            var lines = new List<TextBlock>();
+            foreach (var p in providers)
+            {
+                if (!p.HasDll)
+                {
+                    lines.Add(LblColor(T("status.providerIncomplete", p.FolderName), "BodyText", "ThemeWarning"));
+                }
+                else if (string.IsNullOrEmpty(p.Tag))
+                {
+                    lines.Add(Lbl(T("status.manualProvider", p.FolderName), "BodyText"));
+                }
+                else
+                {
+                    lines.Add(Lbl(T("status.versionWithFile", p.Tag, p.FolderName), "BodyText"));
+                }
+            }
+            return lines.ToArray();
+        }
+
+        // ------------------------------------------------------------------ install card
+
+        Border BuildInstallCard(InstallTarget target, TargetScan scan)
+        {
+            var card = Card();
+            card.Margin = new Thickness(0, 0, 0, 14);
+            var stack = new StackPanel();
+            stack.Children.Add(Lbl(T("install.heading"), "RowTitleText"));
+            stack.Children.Add(Lbl(T("install.subheading"), "CaptionText", new Thickness(0, 3, 0, 10)));
+
+            if (_releaseErrors.Count > 0)
+            {
+                var errBox = Banner("ErrorBoxStyle");
+                errBox.Margin = new Thickness(0, 0, 0, 10);
+                var errStack = new StackPanel();
+                errStack.Children.Add(LblColor(T("install.releaseErrorHeading"), "RowTitleText", "ThemeDanger"));
+                foreach (var pair in _releaseErrors)
+                {
+                    errStack.Children.Add(Lbl(T("install.releaseError", T("component." + pair.Key), pair.Value), "CaptionText", new Thickness(0, 4, 0, 0)));
+                }
+                errStack.Children.Add(Lbl(T("install.releaseErrorHint"), "CaptionText", new Thickness(0, 4, 0, 0)));
+                errBox.Child = errStack;
+                stack.Children.Add(errBox);
+            }
+
+            // Third-party plugins
+            stack.Children.Add(BuildPluginRow(target, scan, ComponentCatalog.MfgUnlocker, mfgHint(scan)));
+            stack.Children.Add(BuildPluginRow(target, scan, ComponentCatalog.DlssgToXefg, providerHint(scan, ComponentKeys.DlssgToXefg)));
+            stack.Children.Add(BuildPluginRow(target, scan, ComponentCatalog.XefgAco, providerHint(scan, ComponentKeys.XefgAco)));
+
+            // Companion section
+            var companionCard = new Border { Margin = new Thickness(0, 4, 0, 12), Padding = new Thickness(12, 10) };
+            companionCard.SetResourceReference(FrameworkElement.StyleProperty, "InfoBoxStyle");
+            var companionStack = new StackPanel();
+            companionStack.Children.Add(Lbl(T("companion.explain"), "CaptionText", new Thickness(0, 0, 0, 8)));
+            _companionCheck = new CheckBox { Style = Application.Current.TryFindResource("ToggleSwitch") as Style, Content = T("component." + ComponentKeys.OptiCompanion) + "  ·  " + T("install.companion.optionalTag"), FontWeight = FontWeights.SemiBold };
+            var targetKey = target.Key;
+            bool compEnabled;
+            if (!_companionEnabled.TryGetValue(targetKey, out compEnabled)) compEnabled = false;
+            _companionCheck.IsChecked = compEnabled;
+            companionStack.Children.Add(_companionCheck);
+            _companionCombo = new ComboBox { Margin = new Thickness(0, 8, 0, 0), Height = 32 };
+            FillReleaseCombo(_companionCombo, ComponentKeys.OptiCompanion, targetKey, null);
+            companionStack.Children.Add(_companionCombo);
+            _companionPreview = Lbl("", "CaptionText", new Thickness(0, 6, 0, 0));
+            companionStack.Children.Add(_companionPreview);
+            var backupNote = Lbl(T("install.companion.backupNote"), "FaintText", new Thickness(0, 4, 0, 0));
+            companionStack.Children.Add(backupNote);
+            companionCard.Child = companionStack;
+            stack.Children.Add(companionCard);
+
+            // Actions & progress
+            _progressPanel = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 10) };
+            _progressBar = new ProgressBar { Height = 4 };
+            _progressText = Lbl("", "CaptionText", new Thickness(0, 6, 0, 0));
+            _progressPanel.Children.Add(_progressBar);
+            _progressPanel.Children.Add(_progressText);
+            stack.Children.Add(_progressPanel);
+
+            var buttonRow = new StackPanel { Orientation = Orientation.Horizontal };
+            _installButton = new Button { Content = T("install.button"), IsEnabled = false, MinWidth = 150 };
+            var primaryStyle = Application.Current.TryFindResource("PrimaryButton") as Style;
+            if (primaryStyle != null) _installButton.Style = primaryStyle;
+            UiAttach.SetIcon(_installButton, UiAttach.DownloadGlyph);
+            _installButton.Click += OnInstallClick;
+            buttonRow.Children.Add(_installButton);
+            _cancelInstallButton = new Button { Content = T("install.cancelButton"), Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed };
+            var ghostStyle = Application.Current.TryFindResource("GhostButton") as Style;
+            if (ghostStyle != null) _cancelInstallButton.Style = ghostStyle;
+            _cancelInstallButton.Height = 36;
+            _cancelInstallButton.Click += delegate
+            {
+                if (_opCts != null)
+                {
+                    try { _opCts.Cancel(); } catch { }
+                }
+            };
+            buttonRow.Children.Add(_cancelInstallButton);
+            stack.Children.Add(buttonRow);
+
+            // Apply initial visual state and wire events (after initial values are set)
+            _companionCheck.Checked += delegate { _companionEnabled[targetKey] = true; UpdateInstallState(); };
+            _companionCheck.Unchecked += delegate { _companionEnabled[targetKey] = false; UpdateInstallState(); };
+            _companionCombo.SelectionChanged += delegate
+            {
+                var rel = SelectedReleaseInfo(_companionCombo);
+                if (rel != null) _selectedTags[targetKey + "|" + ComponentKeys.OptiCompanion] = rel.Tag;
+                UpdateCompanionPreview(target, scan);
+                UpdateInstallState();
+            };
+
+            UpdatePreviewsForTarget(target, scan);
+            if (_busy) SetBusyVisual(true);
+            card.Child = stack;
+            return card;
+        }
+
+        string mfgHint(TargetScan scan)
+        {
+            if (scan.MfgInstallations.Count == 0) return T("status.notInstalled");
+            var first = scan.MfgInstallations[0];
+            if (scan.HasMultipleMfg) return T("status.mfgConflictShort");
+            return first.Versioned ? first.Tag : T("status.manualShort");
+        }
+
+        string providerHint(TargetScan scan, string key)
+        {
+            var list = scan.ProvidersOf(key);
+            if (list.Count == 0) return T("status.notInstalled");
+            var parts = new List<string>();
+            foreach (var p in list) parts.Add(string.IsNullOrEmpty(p.Tag) ? T("status.manualShort") : p.Tag);
+            return string.Join(", ", parts.ToArray());
+        }
+
+        StackPanel BuildPluginRow(InstallTarget target, TargetScan scan, ComponentDefinition def, string installedHint)
+        {
+            var row = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var top = new DockPanel();
+            var hint = Lbl(T("install.installedHint", installedHint), "CaptionText");
+            hint.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(hint, Dock.Right);
+            top.Children.Add(hint);
+
+            var check = new CheckBox
+            {
+                Style = Application.Current.TryFindResource("ToggleSwitch") as Style,
+                Content = T("component." + def.Key),
+                FontWeight = FontWeights.SemiBold
+            };
+            var key = target.Key + "|" + def.Key;
+            bool enabled;
+            if (!_pluginEnabled.TryGetValue(key, out enabled)) enabled = true;
+            check.IsChecked = enabled;
+            top.Children.Add(check);
+            row.Children.Add(top);
+
+            var combo = new ComboBox { Margin = new Thickness(0, 6, 0, 0), Height = 32 };
+            FillReleaseCombo(combo, def.Key, target.Key, null);
+            row.Children.Add(combo);
+
+            var preview = Lbl("", "CaptionText", new Thickness(0, 4, 0, 0));
+            row.Children.Add(preview);
+
+            switch (def.Key)
+            {
+                case ComponentKeys.MfgUnlocker:
+                    _mfgCheck = check; _mfgCombo = combo; _mfgPreview = preview; break;
+                case ComponentKeys.DlssgToXefg:
+                    _fmCheck = check; _fmCombo = combo; _fmPreview = preview; break;
+                case ComponentKeys.XefgAco:
+                    _xefgCheck = check; _xefgCombo = combo; _xefgPreview = preview; break;
+            }
+
+            check.Checked += delegate { _pluginEnabled[key] = true; UpdateInstallState(); };
+            check.Unchecked += delegate { _pluginEnabled[key] = false; UpdateInstallState(); };
+            combo.SelectionChanged += delegate
+            {
+                var rel = SelectedReleaseInfo(combo);
+                if (rel != null) _selectedTags[key] = rel.Tag;
+                UpdatePluginPreview(preview, def.Key, combo, target);
+                UpdateInstallState();
+            };
+            return row;
+        }
+
+        void UpdatePreviewsForTarget(InstallTarget target, TargetScan scan)
+        {
+            if (_mfgPreview != null) UpdatePluginPreview(_mfgPreview, ComponentKeys.MfgUnlocker, _mfgCombo, target);
+            if (_fmPreview != null) UpdatePluginPreview(_fmPreview, ComponentKeys.DlssgToXefg, _fmCombo, target);
+            if (_xefgPreview != null) UpdatePluginPreview(_xefgPreview, ComponentKeys.XefgAco, _xefgCombo, target);
+            if (_companionPreview != null) UpdateCompanionPreview(target, scan);
+            UpdateInstallState();
+        }
+
+        void UpdatePluginPreview(TextBlock preview, string componentKey, ComboBox combo, InstallTarget target)
+        {
+            var rel = SelectedReleaseInfo(combo);
+            if (rel == null)
+            {
+                preview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
+                preview.Text = T("install.noReleases", T("component." + componentKey));
+                return;
+            }
+            var sel = ComponentCatalog.SelectAsset(componentKey, rel);
+            if (!sel.Ok)
+            {
+                preview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeWarning");
+                preview.Text = InstallRequestError(sel).Text;
+                return;
+            }
+            preview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
+            if (componentKey == ComponentKeys.MfgUnlocker)
+            {
+                preview.Text = T("install.previewFile", Path.Combine(target.PluginDir, sel.FileName));
+            }
+            else
+            {
+                preview.Text = T("install.previewFolder", Path.Combine(target.CustomDir, sel.FolderName));
+            }
+        }
+
+        string BinaryKindText(BinaryInfo bin)
+        {
+            if (bin == null || bin.Kind == "missing") return T("status.binary.missing");
+            if (bin.Kind == "official") return T("status.binary.official");
+            if (bin.Kind == "companion") return T("status.binary.companion", bin.CompanionTag ?? "?");
+            return string.IsNullOrEmpty(bin.PeVersion) ? T("status.binary.unknown") : T("status.binary.unknownPe", bin.PeVersion);
+        }
+
+        void UpdateCompanionPreview(InstallTarget target, TargetScan scan)
+        {
+            if (_companionPreview == null) return;
+            var rel = SelectedReleaseInfo(_companionCombo);
+            if (string.IsNullOrEmpty(target.OptiBinaryPath))
+            {
+                _companionPreview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeWarning");
+                _companionPreview.Text = T("error.companion.proxyUnknown");
+                return;
+            }
+            if (!File.Exists(target.OptiBinaryPath))
+            {
+                _companionPreview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeWarning");
+                _companionPreview.Text = T("error.companion.binaryMissing") + "  " + target.OptiBinaryPath;
+                return;
+            }
+            if (rel == null)
+            {
+                _companionPreview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
+                _companionPreview.Text = T("install.noReleases", T("component." + ComponentKeys.OptiCompanion));
+                return;
+            }
+            var sel = ComponentCatalog.SelectAsset(ComponentKeys.OptiCompanion, rel);
+            if (!sel.Ok)
+            {
+                _companionPreview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeWarning");
+                _companionPreview.Text = InstallRequestError(sel).Text;
+                return;
+            }
+            _companionPreview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeInk");
+            var currentDesc = scan != null ? BinaryKindText(scan.Binary) : T("version.unknown");
+            var newDesc = T("status.binary.companion", rel.Tag);
+            _companionPreview.Text = T("install.companion.preview", currentDesc, target.OptiBinaryPath, newDesc);
+            // Non-blocking hint when the companion tag does not match the selected MFG Unlocker version.
+            var mfgRel = SelectedReleaseInfo(_mfgCombo);
+            if (mfgRel != null && !string.IsNullOrEmpty(mfgRel.Tag))
+            {
+                var expected = "mfgunlocker-" + mfgRel.Tag;
+                if (!string.Equals(rel.Tag, expected, StringComparison.OrdinalIgnoreCase))
+                {
+                    _companionPreview.Text += "\n" + T("install.companion.versionMismatch", expected, rel.Tag);
+                }
+            }
+            if (string.Equals(rel.Tag, "mfgunlocker-v1.7.0", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(rel.Tag, "mfgunlocker-v1.7.1", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(rel.Tag, "mfgunlocker-v1.7.2", StringComparison.OrdinalIgnoreCase))
+            {
+                _companionPreview.Text += "\n" + T("install.companion.deprecatedHint");
+            }
+        }
+
+        void UpdateInstallState()
+        {
+            if (_installButton == null) return;
+            if (_busy)
+            {
+                _installButton.IsEnabled = false;
+                return;
+            }
+            bool ok = _currentTarget != null;
+            if (ok) ok = ComponentUsable(_mfgCheck, _mfgCombo, ComponentKeys.MfgUnlocker);
+            if (ok) ok = ComponentUsable(_fmCheck, _fmCombo, ComponentKeys.DlssgToXefg);
+            if (ok) ok = ComponentUsable(_xefgCheck, _xefgCombo, ComponentKeys.XefgAco);
+            if (ok) ok = ComponentUsable(_companionCheck, _companionCombo, ComponentKeys.OptiCompanion);
+            if (ok)
+            {
+                int enabledCount = 0;
+                if (_mfgCheck != null && _mfgCheck.IsChecked == true) enabledCount++;
+                if (_fmCheck != null && _fmCheck.IsChecked == true) enabledCount++;
+                if (_xefgCheck != null && _xefgCheck.IsChecked == true) enabledCount++;
+                if (_companionCheck != null && _companionCheck.IsChecked == true) enabledCount++;
+                if (enabledCount == 0) ok = false;
+            }
+            _installButton.IsEnabled = ok;
+            if (_restoreButton != null) _restoreButton.IsEnabled = !_busy;
+        }
+
+        bool ComponentUsable(CheckBox check, ComboBox combo, string componentKey)
+        {
+            if (check == null || check.IsChecked != true) return true;
+            var rel = SelectedReleaseInfo(combo);
+            if (rel == null) return false;
+            var sel = ComponentCatalog.SelectAsset(componentKey, rel);
+            return sel.Ok;
+        }
+
+        // ------------------------------------------------------------------ restore card
+
+        Border BuildRestoreCard()
+        {
+            var card = Card();
+            var stack = new StackPanel();
+            stack.Children.Add(Lbl(T("restore.heading"), "RowTitleText"));
+            stack.Children.Add(Lbl(T("restore.description"), "CaptionText", new Thickness(0, 4, 0, 10)));
+            _restoreButton = new Button { Content = T("restore.button"), HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = !_busy };
+            var ghostStyle = Application.Current.TryFindResource("GhostButton") as Style;
+            if (ghostStyle != null) _restoreButton.Style = ghostStyle;
+            _restoreButton.Foreground = Theme.Brush("ThemeDanger");
+            UiAttach.SetIcon(_restoreButton, UiAttach.RestoreGlyphSmall);
+            _restoreButton.Click += OnRestoreClick;
+            stack.Children.Add(_restoreButton);
+            card.Child = stack;
+            return card;
+        }
+
+        // ------------------------------------------------------------------ error text
+
+        string ProxyModeLabel(string mode)
+        {
+            if (mode == "system") return T("settings.proxy.system");
+            if (mode == "manual") return T("settings.proxy.manual");
+            return T("settings.proxy.direct");
+        }
+
+        string DescribeException(Exception ex)
+        {
+            if (ex == null) return "";
+            var gh = ex as GitHubException;
+            if (gh != null)
+            {
+                return T(gh.Key) + " " + T("error.detail", gh.Message, ProxyModeLabel(gh.ProxyMode));
+            }
+            if (ex is OperationCanceledException) return T("error.cancelled");
+            var key = ErrorKeys.For(ex);
+            var text = T(key);
+            if (!string.IsNullOrEmpty(ex.Message)) text += " " + T("error.detailPlain", ex.Message);
+            return text;
+        }
+
+        // ------------------------------------------------------------------ install flow
+
+        async void OnInstallClick(object sender, RoutedEventArgs e)
+        {
+            if (_busy) return;
+            var targetBefore = _currentTarget;
+            if (targetBefore == null) return;
+            var errors = new List<string>();
+            var requests = new List<InstallRequest>();
+            AddPluginRequest(requests, errors, _mfgCheck, _mfgCombo, ComponentKeys.MfgUnlocker);
+            AddPluginRequest(requests, errors, _fmCheck, _fmCombo, ComponentKeys.DlssgToXefg);
+            AddPluginRequest(requests, errors, _xefgCheck, _xefgCombo, ComponentKeys.XefgAco);
+            AddPluginRequest(requests, errors, _companionCheck, _companionCombo, ComponentKeys.OptiCompanion);
+            if (errors.Count > 0)
+            {
+                Dialogs.ShowMessage(this, T("install.title"), string.Join("\n", errors.ToArray()), true);
+                return;
+            }
+            if (requests.Count == 0)
+            {
+                Dialogs.ShowMessage(this, T("install.title"), T("install.noSelection"), false);
+                return;
+            }
+
+            try
+            {
+                while (true)
+                {
+                    await RefreshLocalSilentAsync();
+                    var target = _currentTarget;
+                    var scan = _currentScan;
+                    if (target == null)
+                    {
+                        Dialogs.ShowMessage(this, T("install.title"), T("error.target.missing"), true);
+                        return;
+                    }
+                    var installer = new Installer(_svc.Http, _svc.Paths, _svc.State, _svc.Log);
+                    var plan = installer.BuildPlan(target, requests, scan);
+                    if (plan.BlockKey == "error.gameRunning")
+                    {
+                        if (Dialogs.ShowGameRunningPrompt(this, plan.BlockDetail, _t)) continue;
+                        return;
+                    }
+                    if (plan.BlockKey == "error.permission.denied")
+                    {
+                        HandlePermissionPrompt(plan.BlockDetail);
+                        return;
+                    }
+                    if (plan.BlockKey == "error.install.nothingToDo")
+                    {
+                        Dialogs.ShowMessage(this, T("install.title"), T("install.nothingToDo"), false);
+                        return;
+                    }
+                    if (plan.BlockKey != null)
+                    {
+                        var msg = T(plan.BlockKey);
+                        if (!string.IsNullOrEmpty(plan.BlockDetail)) msg += "  " + plan.BlockDetail;
+                        Dialogs.ShowMessage(this, T("install.failedTitle"), msg, true);
+                        return;
+                    }
+                    HashSet<string> approved = null;
+                    if (plan.HasConflicts)
+                    {
+                        approved = Dialogs.ShowConflictDialog(this, plan, _t);
+                        if (approved == null) return; // cancelled: nothing written
+                    }
+                    await RunInstallAsync(plan, approved);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                _svc.Log.Error("Install flow failed", ex);
+                Dialogs.ShowMessage(this, T("install.failedTitle"), DescribeException(ex), true);
+            }
+        }
+
+        void AddPluginRequest(List<InstallRequest> requests, List<string> errors, CheckBox check, ComboBox combo, string componentKey)
+        {
+            if (check == null || check.IsChecked != true) return;
+            var rel = SelectedReleaseInfo(combo);
+            if (rel == null)
+            {
+                errors.Add(T("install.noReleases", T("component." + componentKey)));
+                return;
+            }
+            var sel = ComponentCatalog.SelectAsset(componentKey, rel);
+            if (!sel.Ok)
+            {
+                errors.Add(T("component." + componentKey) + ": " + InstallRequestError(sel).Text);
+                return;
+            }
+            requests.Add(new InstallRequest
+            {
+                ComponentKey = componentKey,
+                Release = rel,
+                Asset = sel.Asset,
+                Tag = sel.Tag,
+                TargetFileName = sel.FileName
+            });
+        }
+
+        async Task RunInstallAsync(InstallPlan plan, HashSet<string> approved)
+        {
+            _busy = true;
+            _opCts = new CancellationTokenSource();
+            var cts = _opCts;
+            SetBusyVisual(true);
+            Status(T("status.installing"));
+            var progress = new Progress<InstallProgress>(OnInstallProgress);
+            try
+            {
+                var installer = new Installer(_svc.Http, _svc.Paths, _svc.State, _svc.Log);
+                var outcome = await Task.Run(async delegate
+                {
+                    return await installer.ExecuteAsync(plan, approved, progress, cts.Token);
+                });
+                _busy = false;
+                ShowInstallResults(outcome);
+                Status(outcome.AllSuccess ? T("status.installDone") : T("status.installPartial"));
+            }
+            catch (OperationCanceledException)
+            {
+                _busy = false;
+                Status(T("status.cancelled"));
+                Dialogs.ShowMessage(this, T("install.title"), T("install.cancelled"), false);
+            }
+            catch (Exception ex)
+            {
+                _busy = false;
+                _svc.Log.Error("Install execution failed", ex);
+                Dialogs.ShowMessage(this, T("install.failedTitle"), DescribeException(ex), true);
+            }
+            finally
+            {
+                _busy = false;
+                try { if (_opCts == cts) _opCts = null; } catch { }
+                try { cts.Dispose(); } catch { }
+                if (!_closing)
+                {
+                    await RefreshLocalAsync();
+                }
+            }
+        }
+
+        void ShowInstallResults(InstallOutcome outcome)
+        {
+            var rows = new List<ResultRow>();
+            foreach (var r in outcome.Results)
+            {
+                var text = T(r.MessageKey);
+                if (!string.IsNullOrEmpty(r.Detail)) text += "\n" + r.Detail;
+                rows.Add(new ResultRow
+                {
+                    Label = T("component." + r.ComponentKey) + (r.Skipped ? "  (" + T("result.skippedTag") + ")" : ""),
+                    Success = r.Success,
+                    Skipped = r.Skipped,
+                    Text = text
+                });
+            }
+            Dialogs.ShowResultsDialog(this, T("install.resultsTitle"), T("install.resultsHeading"), rows, _t);
+        }
+
+        void OnInstallProgress(InstallProgress p)
+        {
+            if (!_busy || _progressText == null || _progressBar == null) return;
+            var name = T("component." + p.ComponentKey);
+            if (p.Stage == "download")
+            {
+                string sizeText;
+                if (p.TotalBytes.HasValue && p.TotalBytes.Value > 0)
+                {
+                    var pct = Math.Min(100.0, p.BytesReceived * 100.0 / p.TotalBytes.Value);
+                    _progressBar.IsIndeterminate = false;
+                    _progressBar.Value = pct;
+                    sizeText = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.0} / {1:0.0} MB ({2:0}%)", p.BytesReceived / 1048576.0, p.TotalBytes.Value / 1048576.0, pct);
+                }
+                else
+                {
+                    _progressBar.IsIndeterminate = true;
+                    sizeText = string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:0.0} MB", p.BytesReceived / 1048576.0);
+                }
+                _progressText.Text = T("progress.download", name, string.IsNullOrEmpty(p.AssetName) ? "" : p.AssetName, sizeText);
+            }
+            else
+            {
+                _progressBar.IsIndeterminate = true;
+                _progressText.Text = T(p.Stage == "extract" ? "progress.extract" : "progress.write", name);
+            }
+        }
+
+        void SetBusyVisual(bool busy)
+        {
+            if (_installButton != null) _installButton.IsEnabled = false;
+            if (_cancelInstallButton != null) _cancelInstallButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+            if (_progressPanel != null) _progressPanel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+            if (_progressBar != null) { _progressBar.IsIndeterminate = false; _progressBar.Value = 0; }
+            if (_progressText != null && busy) _progressText.Text = T("progress.preparing");
+            if (_restoreButton != null) _restoreButton.IsEnabled = !busy;
+            GameList.IsEnabled = !busy;
+            if (!busy) UpdateInstallState();
+        }
+
+        void HandlePermissionPrompt(string directory)
+        {
+            if (!AdminHelper.IsAdministrator())
+            {
+                if (Dialogs.ShowUacPrompt(this, directory, _t))
+                {
+                    _svc.SaveSettings();
+                    if (AdminHelper.TryRelaunchElevated(_svc.ExePath, null))
+                    {
+                        _closing = true;
+                        Application.Current.Shutdown();
+                        return;
+                    }
+                    Dialogs.ShowMessage(this, T("dialog.permission.title"), T("error.permission.uacCancelled"), true);
+                }
+            }
+            else
+            {
+                Dialogs.ShowMessage(this, T("dialog.permission.title"), T("error.permission.denied") + "  " + directory, true);
+            }
+        }
+
+        // ------------------------------------------------------------------ restore flow
+
+        async void OnRestoreClick(object sender, RoutedEventArgs e)
+        {
+            if (_busy) return;
+            try
+            {
+                RestorePlan plan = null;
+                while (true)
+                {
+                    await RefreshLocalSilentAsync();
+                    var target = _currentTarget;
+                    var scan = _currentScan;
+                    if (target == null)
+                    {
+                        Dialogs.ShowMessage(this, T("restore.title"), T("error.target.missing"), true);
+                        return;
+                    }
+                    plan = RestoreService.BuildPlan(target, _svc.State.Data, _svc.Paths.DataDir, _svc.Settings.RedOtterDir, scan);
+                    if (plan.BlockKey == "error.gameRunning")
+                    {
+                        if (Dialogs.ShowGameRunningPrompt(this, plan.BlockDetail, _t)) continue;
+                        return;
+                    }
+                    if (plan.BlockKey != null)
+                    {
+                        var msg = T(plan.BlockKey);
+                        if (!string.IsNullOrEmpty(plan.BlockDetail)) msg += "  " + plan.BlockDetail;
+                        Dialogs.ShowMessage(this, T("restore.title"), msg, true);
+                        return;
+                    }
+                    break;
+                }
+
+                bool hasBinaryWork = plan.BinaryAction == "restore-snapshot" || plan.BinaryAction == "copy-from-redotter" || plan.OfferOptionalSnapshot;
+                if (plan.Items.Count == 0 && !hasBinaryWork)
+                {
+                    string msg;
+                    if (plan.BinaryAction == "skip-official") msg = T("restore.nothingToDo");
+                    else if (plan.BinaryAction == "no-snapshot") msg = T("restore.binary.noSnapshot");
+                    else if (plan.BinaryAction == "skip-missing") msg = T("restore.binary.missing");
+                    else msg = T("restore.binary.unknownWithoutSnapshot");
+                    Dialogs.ShowMessage(this, T("restore.title"), msg, false);
+                    return;
+                }
+
+                var choice = Dialogs.ShowRestoreDialog(this, plan, _t);
+                if (!choice.Confirmed) return;
+
+                var outcome = await Task.Run(delegate
+                {
+                    return RestoreService.Execute(plan, choice.SelectedPaths, choice.UseOptionalSnapshot, _svc.State, _svc.Log);
+                });
+                var rows = new List<ResultRow>();
+                foreach (var r in outcome.Results)
+                {
+                    var text = T(r.MessageKey);
+                    if (!string.IsNullOrEmpty(r.Detail)) text += "\n" + r.Detail;
+                    rows.Add(new ResultRow { Label = T("restore.title"), Success = r.Success, Text = text });
+                }
+                if (rows.Count == 0) rows.Add(new ResultRow { Label = T("restore.title"), Success = true, Text = T("restore.nothingSelected") });
+                Status(outcome.AllSuccess ? T("status.restoreDone") : T("status.restorePartial"));
+                Dialogs.ShowResultsDialog(this, T("restore.resultsTitle"), T("restore.resultsHeading"), rows, _t);
+            }
+            catch (Exception ex)
+            {
+                if (AdminHelper.IsAccessDenied(ex))
+                {
+                    HandlePermissionPrompt(ex.Message);
+                }
+                else
+                {
+                    _svc.Log.Error("Restore failed", ex);
+                    Dialogs.ShowMessage(this, T("restore.title"), DescribeException(ex), true);
+                }
+            }
+            finally
+            {
+                if (!_closing)
+                {
+                    try { await RefreshLocalAsync(); }
+                    catch { }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,120 @@
+<Window x:Class="MFG.AutoUpgrade.UI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:MFG.AutoUpgrade.UI"
+        Title="MFG AutoUpgrade"
+        Width="1240" Height="800"
+        MinWidth="1020" MinHeight="660"
+        Background="{DynamicResource ThemeCanvas}"
+        Foreground="{DynamicResource ThemeInk}"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        BorderBrush="{DynamicResource ThemeBorder}"
+        BorderThickness="1">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="48"
+                  ResizeBorderThickness="6"
+                  CornerRadius="0"
+                  GlassFrameThickness="0,0,0,1"
+                  UseAeroCaptionButtons="False" />
+  </WindowChrome.WindowChrome>
+
+  <Grid x:Name="RootLayout" Background="{DynamicResource ThemeCanvas}">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="48"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="32"/>
+    </Grid.RowDefinitions>
+
+    <!-- ===== Title bar ===== -->
+    <Grid Grid.Row="0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="Auto"/>
+      </Grid.ColumnDefinitions>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,12,0">
+        <Image Width="24" Height="24" Margin="0,0,10,0" Source="pack://application:,,,/app.ico"
+               RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True"/>
+        <TextBlock Text="MFG AutoUpgrade" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        <TextBlock x:Name="VersionText" FontSize="11.5" Foreground="{DynamicResource ThemeFaint}" Margin="8,2,0,0" VerticalAlignment="Center"/>
+      </StackPanel>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
+        <Button x:Name="RefreshButton" Style="{StaticResource IconButton}" WindowChrome.IsHitTestVisibleInChrome="True"
+                Click="OnRefreshClick" ToolTip="{Binding [btn.refresh]}" ui:UiAttach.Icon="{x:Static ui:UiAttach.RefreshGlyph}"/>
+        <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" WindowChrome.IsHitTestVisibleInChrome="True"
+                Click="OnSettingsClick" ToolTip="{Binding [btn.settings]}" ui:UiAttach.Icon="{x:Static ui:UiAttach.SettingsGlyph}"/>
+        <Button x:Name="MinBtn" Style="{StaticResource CaptionButton}" Click="OnMinClick" WindowChrome.IsHitTestVisibleInChrome="True"
+                ui:UiAttach.Icon="{x:Static ui:UiAttach.CaptionMinGlyph}"/>
+        <Button x:Name="MaxBtn" Style="{StaticResource CaptionButton}" Click="OnMaxClick" WindowChrome.IsHitTestVisibleInChrome="True"
+                ui:UiAttach.Icon="{x:Static ui:UiAttach.CaptionMaxGlyph}"/>
+        <Button x:Name="CloseBtn" Style="{StaticResource CloseCaptionButton}" Click="OnCloseClick" WindowChrome.IsHitTestVisibleInChrome="True"
+                ui:UiAttach.Icon="{x:Static ui:UiAttach.CaptionCloseGlyph}"/>
+      </StackPanel>
+    </Grid>
+
+    <!-- ===== Body ===== -->
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="340"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+
+      <!-- Sidebar: RedOtter card + game library -->
+      <DockPanel Grid.Column="0" Background="{DynamicResource ThemeSidebar}">
+        <Border x:Name="RedOtterCard" DockPanel.Dock="Top" Margin="12,6,12,8" Padding="12,10" CornerRadius="8"
+                Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeHairline}" BorderThickness="1"
+                Cursor="Hand" MouseLeftButtonDown="OnRedOtterCardClick">
+          <StackPanel>
+            <TextBlock Text="{Binding [sidebar.redotter]}" Style="{StaticResource SectionTitleText}"/>
+            <TextBlock x:Name="RedOtterPathText" Style="{StaticResource MonoText}" Margin="0,5,0,0"/>
+            <TextBlock x:Name="RedOtterStatusText" Style="{StaticResource CaptionText}" Margin="0,4,0,8"/>
+            <Button x:Name="SelectRedOtterButton" Content="{Binding [btn.selectRedOtter]}" Style="{StaticResource GhostButton}"
+                    HorizontalAlignment="Left" Click="OnSelectRedOtterClick"/>
+          </StackPanel>
+        </Border>
+
+        <Grid DockPanel.Dock="Top" Margin="16,4,14,4">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+          <TextBlock Text="{Binding [sidebar.library]}" Style="{StaticResource SectionTitleText}"/>
+          <TextBlock x:Name="GameCountText" Grid.Column="1" Margin="8,1,0,0" FontSize="12" Foreground="{DynamicResource ThemeFaint}" VerticalAlignment="Center"/>
+        </Grid>
+        <TextBlock x:Name="LibraryInfoText" DockPanel.Dock="Top" Style="{StaticResource FaintText}" Margin="16,0,14,6"/>
+
+        <ListBox x:Name="GameList" Margin="8,0,6,8" Padding="0,0,4,0" SelectionChanged="OnGameSelectionChanged"/>
+
+        <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ThemeHairline}" Padding="14,10">
+          <TextBlock Text="{Binding [sidebar.hint]}" Style="{StaticResource FaintText}"/>
+        </Border>
+      </DockPanel>
+
+      <!-- Details -->
+      <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel x:Name="DetailsPanel" Margin="24,16,24,24"/>
+      </ScrollViewer>
+    </Grid>
+
+    <!-- ===== Status bar ===== -->
+    <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ThemeHairline}" Background="{DynamicResource ThemeLayer}" Padding="16,0">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <TextBlock x:Name="StatusText" Text="{Binding [status.ready]}" FontSize="11.5" Foreground="{DynamicResource ThemeMuted}"
+                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="DataDirText" Grid.Column="1" FontSize="11.5" Foreground="{DynamicResource ThemeFaint}"
+                   VerticalAlignment="Center" Margin="12,0,0,0" MaxWidth="520" TextTrimming="CharacterEllipsis"/>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>
