@@ -1,0 +1,107 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version, e.g. 1.0.1 or v1.0.1'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark the release as prerelease'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Run Core sandbox tests
+        run: dotnet run --project tests\MFG-AutoUpgrade.Tests\MFG-AutoUpgrade.Tests.csproj -c Release
+
+  release:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Normalize and validate version
+        id: version
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $raw = $env:INPUT_VERSION.Trim()
+          $v = $raw -replace '^[vV]', ''
+          if ($v -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Invalid version: '$raw' (expected like 1.0.1 or v1.0.1)"
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "tag=v$v" >> $env:GITHUB_OUTPUT
+
+      - name: Check tag does not already exist
+        shell: pwsh
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $existing = git ls-remote --tags origin "refs/tags/$env:TAG"
+          if ($existing) { throw "Tag $env:TAG already exists" }
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Build release exe
+        run: >-
+          msbuild src\MFG-AutoUpgrade\MFG-AutoUpgrade.csproj /restore /p:Configuration=Release
+          /p:Version=${{ steps.version.outputs.version }}
+          /p:FileVersion=${{ steps.version.outputs.version }}.0
+          /p:AssemblyVersion=${{ steps.version.outputs.version }}.0
+
+      - name: Collect single-file artifact
+        shell: pwsh
+        run: |
+          $exe = "src\MFG-AutoUpgrade\bin\Release\MFG-AutoUpgrade.exe"
+          if (-not (Test-Path $exe)) { throw "Expected output not found: $exe" }
+          $extra = Get-ChildItem "src\MFG-AutoUpgrade\bin\Release" -File | Where-Object { $_.Name -in @("MFG-AutoUpgrade.exe.config", "MFG-AutoUpgrade.pdb") }
+          if ($extra) { Write-Host "Unexpected companion files:" $extra.Name }
+          New-Item -ItemType Directory -Force -Path artifact | Out-Null
+          Copy-Item $exe artifact\MFG-AutoUpgrade.exe
+          $info = (Get-Item artifact\MFG-AutoUpgrade.exe).VersionInfo
+          Write-Host "FileVersion=$($info.FileVersion) ProductVersion=$($info.ProductVersion)"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MFG-AutoUpgrade-${{ steps.version.outputs.version }}
+          path: artifact/MFG-AutoUpgrade.exe
+          if-no-files-found: error
+
+      - name: Create GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          $ghArgs = @(
+            "release", "create", $env:TAG, "artifact/MFG-AutoUpgrade.exe",
+            "--title", "MFG AutoUpgrade $env:VERSION",
+            "--generate-notes",
+            "--target", $env:TARGET_SHA
+          )
+          if ($env:PRERELEASE -eq "true") { $ghArgs += "--prerelease" }
+          gh @ghArgs
