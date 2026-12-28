@@ -601,17 +601,15 @@
   </Style>
 
   <!-- ===== Hyperlinks ===== -->
-  <!-- InlineLink: looks like the surrounding text, highlights on hover (titles and component names). -->
-  <Style x:Key="InlineLink" TargetType="Hyperlink">
-    <Setter Property="Foreground" Value="{DynamicResource ThemeInk}"/>
-    <Setter Property="TextDecorations" Value="{x:Null}"/>
-    <Setter Property="Cursor" Value="Hand"/>
-    <Style.Triggers>
-      <Trigger Property="IsMouseOver" Value="True">
-        <Setter Property="Foreground" Value="{DynamicResource ThemeAccent}"/>
-        <Setter Property="TextDecorations" Value="Underline"/>
-      </Trigger>
-    </Style.Triggers>
+  <!-- LinkButton: looks like inline text; hover shows a subtle overlay without changing the text color. -->
+  <Style x:Key="LinkButton" TargetType="Button" BasedOn="{StaticResource SubtleButton}">
+    <Setter Property="Height" Value="Auto"/>
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
   </Style>
   <!-- StandaloneLink: standard link look for lists such as the settings dialog. -->
   <Style x:Key="StandaloneLink" TargetType="Hyperlink">

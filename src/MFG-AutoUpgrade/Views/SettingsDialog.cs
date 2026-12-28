@@ -20,6 +20,7 @@ namespace MFG.AutoUpgrade.UI
         readonly string _originalLanguage;
         readonly string _originalTheme;
         readonly List<KeyValuePair<FrameworkElement, string>> _labels = new List<KeyValuePair<FrameworkElement, string>>();
+        readonly List<KeyValuePair<Run, string>> _linkRuns = new List<KeyValuePair<Run, string>>();
         readonly List<KeyValuePair<ComboEntry, string>> _comboItems = new List<KeyValuePair<ComboEntry, string>>();
         readonly List<ComboBox> _combos = new List<ComboBox>();
         TextBlock _redOtterPathText;
@@ -142,7 +143,7 @@ namespace MFG.AutoUpgrade.UI
             panel.Children.Add(AddLabel("settings.library.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
             _libraryPathText = Dialogs.Label("", "MonoText", new Thickness(0, 0, 0, 6));
             panel.Children.Add(_libraryPathText);
-            var libRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            var libRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14) };
             AddButton(libRow, "settings.library.select", delegate
             {
                 string file, error;
@@ -162,9 +163,6 @@ namespace MFG.AutoUpgrade.UI
                 UpdateLibraryPathText();
             });
             panel.Children.Add(libRow);
-            var defaultLib = Dialogs.Label(_i18n.T("settings.library.defaultHint", LibraryReader.DefaultLibraryPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))), "FaintText", new Thickness(0, 0, 0, 14));
-            _labels.Add(new KeyValuePair<FrameworkElement, string>(defaultLib, "settings.library.defaultHint"));
-            panel.Children.Add(defaultLib);
 
             // Language
             panel.Children.Add(AddLabel("settings.language.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
@@ -262,7 +260,7 @@ namespace MFG.AutoUpgrade.UI
             panel.Children.Add(LinkRow("settings.links.redotter", LinkItem("RedOtter", ExternalLinks.RedOtterUrl)));
             panel.Children.Add(LinkRow("settings.links.plugins",
                 LinkItem("MFG Unlocker", ExternalLinks.ComponentUrl(ComponentCatalog.MfgUnlocker)),
-                LinkItem("OptiScaler", ExternalLinks.ComponentUrl(ComponentCatalog.OptiCompanion)),
+                LinkItem(_i18n.T("component." + ComponentKeys.OptiCompanion), ExternalLinks.ComponentUrl(ComponentCatalog.OptiCompanion), "component." + ComponentKeys.OptiCompanion),
                 LinkItem("dlssg-to-xefg", ExternalLinks.ComponentUrl(ComponentCatalog.DlssgToXefg)),
                 LinkItem("XeFG Native ACO", ExternalLinks.ComponentUrl(ComponentCatalog.XefgAco))));
             panel.Children.Add(new Border { Height = 12 });
@@ -295,14 +293,16 @@ namespace MFG.AutoUpgrade.UI
             _redOtterPathText.Text = string.IsNullOrWhiteSpace(_draft.RedOtterDir) ? _i18n.T("settings.redotter.none") : _draft.RedOtterDir;
         }
 
-        static TextBlock LinkItem(string text, string url)
+        TextBlock LinkItem(string text, string url, string textKey = null)
         {
             var block = new TextBlock { Margin = new Thickness(0, 0, 12, 0) };
-            var link = new Hyperlink(new Run(text));
+            var run = new Run(text);
+            var link = new Hyperlink(run);
             var style = Application.Current != null ? Application.Current.TryFindResource("StandaloneLink") as Style : null;
             if (style != null) link.Style = style;
             link.ToolTip = url;
             link.Click += delegate { ExternalLinks.OpenUrl(url); };
+            if (!string.IsNullOrEmpty(textKey)) _linkRuns.Add(new KeyValuePair<Run, string>(run, textKey));
             block.Inlines.Add(link);
             return block;
         }
@@ -345,9 +345,7 @@ namespace MFG.AutoUpgrade.UI
                 if (textBlock != null)
                 {
                     var service = _svc;
-                    if (pair.Value == "settings.library.defaultHint")
-                        textBlock.Text = _i18n.T(pair.Value, LibraryReader.DefaultLibraryPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)));
-                    else if (pair.Value == "settings.version")
+                    if (pair.Value == "settings.version")
                         textBlock.Text = _i18n.T(pair.Value, service.Version);
                     else
                         textBlock.Text = _i18n.T(pair.Value);
@@ -363,6 +361,7 @@ namespace MFG.AutoUpgrade.UI
                 }
             }
             foreach (var pair in _comboItems) pair.Key.Label = _i18n.T(pair.Value);
+            foreach (var pair in _linkRuns) pair.Key.Text = _i18n.T(pair.Value);
             UpdateRedOtterPathText();
             if (_svc.Paths.UsedFallback)
                 _dataDirText.Text = _svc.Paths.DataDir + "  " + _i18n.T("settings.data.fallback");

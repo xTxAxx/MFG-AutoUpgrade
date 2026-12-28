@@ -5,7 +5,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using MFG.AutoUpgrade.Core;
@@ -324,15 +323,21 @@ namespace MFG.AutoUpgrade.UI
             return block;
         }
 
-        static TextBlock LinkLabel(string text, string styleKey, Action onClick, Thickness? margin = null)
+        static Button LinkButton(string text, double fontSize, Action onClick, Thickness? padding = null, Thickness? margin = null)
         {
-            var block = Lbl("", styleKey, margin);
-            var link = new Hyperlink(new Run(text ?? ""));
-            var style = Application.Current != null ? Application.Current.TryFindResource("InlineLink") as Style : null;
-            if (style != null) link.Style = style;
-            link.Click += delegate { onClick(); };
-            block.Inlines.Add(link);
-            return block;
+            var button = new Button
+            {
+                Content = text ?? "",
+                FontSize = fontSize,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var style = Application.Current != null ? Application.Current.TryFindResource("LinkButton") as Style : null;
+            if (style != null) button.Style = style;
+            button.Padding = padding ?? new Thickness(0);
+            if (margin.HasValue) button.Margin = margin.Value;
+            button.Click += delegate { onClick(); };
+            return button;
         }
 
         static Border Card()
@@ -704,7 +709,13 @@ namespace MFG.AutoUpgrade.UI
         void RenderRedOtterDetails()
         {
             var header = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
-            header.Children.Add(LinkLabel(T("details.redotter.title"), "PageTitleText", delegate { ExternalLinks.OpenUrl(ExternalLinks.RedOtterUrl); }));
+            var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
+            titleRow.Children.Add(LinkButton(T("redotter.brand"), 20, delegate { ExternalLinks.OpenUrl(ExternalLinks.RedOtterUrl); }));
+            var titleSuffix = Lbl(T("redotter.titleSuffix"), "PageTitleText");
+            titleSuffix.VerticalAlignment = VerticalAlignment.Center;
+            titleSuffix.Margin = new Thickness(6, 0, 0, 0);
+            titleRow.Children.Add(titleSuffix);
+            header.Children.Add(titleRow);
             header.Children.Add(Lbl(T("details.redotter.subtitle"), "CaptionText", new Thickness(0, 4, 0, 0)));
             DetailsPanel.Children.Add(header);
 
@@ -750,7 +761,7 @@ namespace MFG.AutoUpgrade.UI
             if (game != null && !string.IsNullOrEmpty(res.GameRoot) && Directory.Exists(res.GameRoot))
             {
                 var gameRoot = res.GameRoot;
-                var titleLink = LinkLabel(title, "PageTitleText", delegate { ExternalLinks.OpenFolder(gameRoot); });
+                var titleLink = LinkButton(title, 20, delegate { ExternalLinks.OpenFolder(gameRoot); });
                 titleLink.ToolTip = gameRoot;
                 header.Children.Add(titleLink);
             }
@@ -1057,7 +1068,7 @@ namespace MFG.AutoUpgrade.UI
             _companionCheck.IsChecked = compEnabled;
             var companionRow = new StackPanel { Orientation = Orientation.Horizontal };
             companionRow.Children.Add(_companionCheck);
-            var companionName = LinkLabel(T("component." + ComponentKeys.OptiCompanion), "RowTitleText", delegate { ExternalLinks.OpenUrl(ExternalLinks.ComponentUrl(ComponentCatalog.OptiCompanion)); });
+            var companionName = LinkButton(T("component." + ComponentKeys.OptiCompanion), 13, delegate { ExternalLinks.OpenUrl(ExternalLinks.ComponentUrl(ComponentCatalog.OptiCompanion)); }, new Thickness(4, 1, 4, 1), new Thickness(-4, 0, 0, 0));
             companionName.VerticalAlignment = VerticalAlignment.Center;
             companionRow.Children.Add(companionName);
             var companionTag = Lbl("  ·  " + T("install.companion.optionalTag"), "RowTitleText");
@@ -1157,7 +1168,7 @@ namespace MFG.AutoUpgrade.UI
             if (!_pluginEnabled.TryGetValue(key, out enabled)) enabled = true;
             check.IsChecked = enabled;
             nameRow.Children.Add(check);
-            var nameLink = LinkLabel(T("component." + def.Key), "RowTitleText", delegate { ExternalLinks.OpenUrl(ExternalLinks.ComponentUrl(def)); });
+            var nameLink = LinkButton(T("component." + def.Key), 13, delegate { ExternalLinks.OpenUrl(ExternalLinks.ComponentUrl(def)); }, new Thickness(4, 1, 4, 1), new Thickness(-4, 0, 0, 0));
             nameLink.VerticalAlignment = VerticalAlignment.Center;
             nameRow.Children.Add(nameLink);
             top.Children.Add(nameRow);
