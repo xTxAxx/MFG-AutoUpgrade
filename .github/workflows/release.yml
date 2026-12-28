@@ -71,21 +71,24 @@ jobs:
 
       - name: Collect single-file artifact
         shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
+          $name = "MFG-AutoUpgrade-$env:VERSION.exe"
           $exe = "src\MFG-AutoUpgrade\bin\Release\MFG-AutoUpgrade.exe"
           if (-not (Test-Path $exe)) { throw "Expected output not found: $exe" }
           $extra = Get-ChildItem "src\MFG-AutoUpgrade\bin\Release" -File | Where-Object { $_.Name -in @("MFG-AutoUpgrade.exe.config", "MFG-AutoUpgrade.pdb") }
           if ($extra) { Write-Host "Unexpected companion files:" $extra.Name }
           New-Item -ItemType Directory -Force -Path artifact | Out-Null
-          Copy-Item $exe artifact\MFG-AutoUpgrade.exe
-          $info = (Get-Item artifact\MFG-AutoUpgrade.exe).VersionInfo
+          Copy-Item $exe "artifact\$name"
+          $info = (Get-Item "artifact\$name").VersionInfo
           Write-Host "FileVersion=$($info.FileVersion) ProductVersion=$($info.ProductVersion)"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: MFG-AutoUpgrade-${{ steps.version.outputs.version }}
-          path: artifact/MFG-AutoUpgrade.exe
+          path: artifact/MFG-AutoUpgrade-${{ steps.version.outputs.version }}.exe
           if-no-files-found: error
 
       - name: Create GitHub release
@@ -98,7 +101,7 @@ jobs:
           TARGET_SHA: ${{ github.sha }}
         run: |
           $ghArgs = @(
-            "release", "create", $env:TAG, "artifact/MFG-AutoUpgrade.exe",
+            "release", "create", $env:TAG, "artifact/MFG-AutoUpgrade-$env:VERSION.exe",
             "--title", "MFG AutoUpgrade $env:VERSION",
             "--generate-notes",
             "--target", $env:TARGET_SHA
