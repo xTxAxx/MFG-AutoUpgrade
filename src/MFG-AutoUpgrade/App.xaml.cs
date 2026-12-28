@@ -30,7 +30,7 @@ namespace MFG.AutoUpgrade
                 var paths = AppPaths.Resolve(exeDir, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
                 var log = new AppLogger(paths.DataDir);
                 var version = Assembly.GetExecutingAssembly().GetName().Version;
-                var versionText = version != null ? version.ToString(3) : "1.0.2";
+                var versionText = version != null ? version.ToString(3) : "1.0.3";
                 log.Info("MFG AutoUpgrade " + versionText + " starting; data dir = " + paths.DataDir + (paths.UsedFallback ? " (fallback)" : ""));
 
                 var tables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
