@@ -294,7 +294,7 @@ namespace MFG.AutoUpgrade.UI
             return border;
         }
 
-        TextBlock InstallRequestError(AssetSelection sel)
+        string InstallRequestError(AssetSelection sel)
         {
             var text = T(sel.ErrorKey);
             if (!string.IsNullOrEmpty(sel.ErrorDetail)) text = T("error.detailSimple", text, sel.ErrorDetail);
@@ -966,7 +966,7 @@ namespace MFG.AutoUpgrade.UI
             stack.Children.Add(BuildPluginRow(target, scan, ComponentCatalog.XefgAco, providerHint(scan, ComponentKeys.XefgAco)));
 
             // Companion section
-            var companionCard = new Border { Margin = new Thickness(0, 4, 0, 12), Padding = new Thickness(12, 10) };
+            var companionCard = new Border { Margin = new Thickness(0, 4, 0, 12), Padding = new Thickness(12, 10, 12, 10) };
             companionCard.SetResourceReference(FrameworkElement.StyleProperty, "InfoBoxStyle");
             var companionStack = new StackPanel();
             companionStack.Children.Add(Lbl(T("companion.explain"), "CaptionText", new Thickness(0, 0, 0, 8)));
@@ -1122,7 +1122,7 @@ namespace MFG.AutoUpgrade.UI
             if (!sel.Ok)
             {
                 preview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeWarning");
-                preview.Text = InstallRequestError(sel).Text;
+                preview.Text = InstallRequestError(sel);
                 return;
             }
             preview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
@@ -1170,7 +1170,7 @@ namespace MFG.AutoUpgrade.UI
             if (!sel.Ok)
             {
                 _companionPreview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeWarning");
-                _companionPreview.Text = InstallRequestError(sel).Text;
+                _companionPreview.Text = InstallRequestError(sel);
                 return;
             }
             _companionPreview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeInk");
@@ -1362,7 +1362,7 @@ namespace MFG.AutoUpgrade.UI
             var sel = ComponentCatalog.SelectAsset(componentKey, rel);
             if (!sel.Ok)
             {
-                errors.Add(T("component." + componentKey) + ": " + InstallRequestError(sel).Text);
+                errors.Add(T("component." + componentKey) + ": " + InstallRequestError(sel));
                 return;
             }
             requests.Add(new InstallRequest
