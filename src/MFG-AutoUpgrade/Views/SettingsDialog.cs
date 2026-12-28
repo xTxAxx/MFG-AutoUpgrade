@@ -26,7 +26,8 @@ namespace MFG.AutoUpgrade.UI
         ComboBox _themeCombo;
         ComboBox _proxyCombo;
         TextBox _manualProxyBox;
-        TextBox _libraryBox;
+        TextBlock _libraryPathText;
+        Button _libraryResetButton;
         TextBlock _cacheStatus;
         Button _clearCacheButton;
         TextBlock _dataDirText;
@@ -136,18 +137,31 @@ namespace MFG.AutoUpgrade.UI
             });
             panel.Children.Add(redRow);
 
-            // Library path
+            // Library file
             panel.Children.Add(AddLabel("settings.library.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
-            var libRow = new DockPanel { Margin = new Thickness(0, 0, 0, 2) };
-            var resetButton = Dialogs.MakeButton(_i18n.T("settings.library.reset"), false);
-            _labels.Add(new KeyValuePair<FrameworkElement, string>(resetButton, "settings.library.reset"));
-            resetButton.Click += delegate { _libraryBox.Text = ""; };
-            DockPanel.SetDock(resetButton, Dock.Right);
-            libRow.Children.Add(resetButton);
-            _libraryBox = new TextBox { Text = _draft.LibraryPath ?? "", Height = 32, Margin = new Thickness(0, 0, 8, 0) };
-            libRow.Children.Add(_libraryBox);
+            _libraryPathText = Dialogs.Label("", "MonoText", new Thickness(0, 0, 0, 6));
+            panel.Children.Add(_libraryPathText);
+            var libRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            AddButton(libRow, "settings.library.select", delegate
+            {
+                string file, error;
+                if (LibraryFilePicker.Pick(_window, _i18n, EffectiveLibraryPath(), out file, out error))
+                {
+                    _draft.LibraryPath = file;
+                    UpdateLibraryPathText();
+                }
+                else if (!string.IsNullOrEmpty(error))
+                {
+                    Dialogs.ShowMessage(_window, _i18n.T("dialog.selectLibrary.title"), error, true);
+                }
+            });
+            _libraryResetButton = AddButton(libRow, "settings.library.reset", delegate
+            {
+                _draft.LibraryPath = "";
+                UpdateLibraryPathText();
+            });
             panel.Children.Add(libRow);
-            var defaultLib = Dialogs.Label(_i18n.T("settings.library.defaultHint", LibraryReader.DefaultLibraryPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))), "FaintText", new Thickness(0, 4, 0, 14));
+            var defaultLib = Dialogs.Label(_i18n.T("settings.library.defaultHint", LibraryReader.DefaultLibraryPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))), "FaintText", new Thickness(0, 0, 0, 14));
             _labels.Add(new KeyValuePair<FrameworkElement, string>(defaultLib, "settings.library.defaultHint"));
             panel.Children.Add(defaultLib);
 
@@ -248,6 +262,7 @@ namespace MFG.AutoUpgrade.UI
 
             // Initial values
             UpdateRedOtterPathText();
+            UpdateLibraryPathText();
             SelectByValue(_languageCombo, _draft.Language);
             SelectByValue(_themeCombo, _draft.Theme);
             SelectByValue(_proxyCombo, _draft.ProxyMode);
@@ -266,6 +281,19 @@ namespace MFG.AutoUpgrade.UI
         void UpdateRedOtterPathText()
         {
             _redOtterPathText.Text = string.IsNullOrWhiteSpace(_draft.RedOtterDir) ? _i18n.T("settings.redotter.none") : _draft.RedOtterDir;
+        }
+
+        string EffectiveLibraryPath()
+        {
+            var configured = (_draft.LibraryPath ?? "").Trim();
+            if (configured.Length > 0) return configured;
+            return LibraryReader.DefaultLibraryPath(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        }
+
+        void UpdateLibraryPathText()
+        {
+            _libraryPathText.Text = EffectiveLibraryPath();
+            if (_libraryResetButton != null) _libraryResetButton.IsEnabled = !string.IsNullOrWhiteSpace(_draft.LibraryPath);
         }
 
         void Relocalize()
@@ -340,7 +368,7 @@ namespace MFG.AutoUpgrade.UI
             _svc.Settings.Language = _draft.Language;
             _svc.Settings.Theme = _draft.Theme;
             _svc.Settings.RedOtterDir = (_draft.RedOtterDir ?? "").Trim();
-            _svc.Settings.LibraryPath = (_libraryBox.Text ?? "").Trim();
+            _svc.Settings.LibraryPath = (_draft.LibraryPath ?? "").Trim();
             _svc.Settings.ProxyMode = _draft.ProxyMode;
             _svc.Settings.ManualProxy = SettingsStore.NormalizeManualProxy(_manualProxyBox.Text);
             _svc.SaveSettings();
