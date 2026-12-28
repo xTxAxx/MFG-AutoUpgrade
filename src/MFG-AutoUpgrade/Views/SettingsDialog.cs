@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using MFG.AutoUpgrade.Core;
 
@@ -255,6 +256,17 @@ namespace MFG.AutoUpgrade.UI
             cacheRow.Children.Add(_cacheStatus);
             panel.Children.Add(cacheRow);
 
+            // Project links
+            panel.Children.Add(AddLabel("settings.links.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
+            panel.Children.Add(LinkRow("settings.links.project", LinkItem("MFG AutoUpgrade", ExternalLinks.ProjectUrl)));
+            panel.Children.Add(LinkRow("settings.links.redotter", LinkItem("RedOtter", ExternalLinks.RedOtterUrl)));
+            panel.Children.Add(LinkRow("settings.links.plugins",
+                LinkItem("MFG Unlocker", ExternalLinks.ComponentUrl(ComponentCatalog.MfgUnlocker)),
+                LinkItem("OptiScaler", ExternalLinks.ComponentUrl(ComponentCatalog.OptiCompanion)),
+                LinkItem("dlssg-to-xefg", ExternalLinks.ComponentUrl(ComponentCatalog.DlssgToXefg)),
+                LinkItem("XeFG Native ACO", ExternalLinks.ComponentUrl(ComponentCatalog.XefgAco))));
+            panel.Children.Add(new Border { Height = 12 });
+
             // Version
             var versionText = Dialogs.Label(_i18n.T("settings.version", _svc.Version), "FaintText");
             _labels.Add(new KeyValuePair<FrameworkElement, string>(versionText, "settings.version"));
@@ -281,6 +293,34 @@ namespace MFG.AutoUpgrade.UI
         void UpdateRedOtterPathText()
         {
             _redOtterPathText.Text = string.IsNullOrWhiteSpace(_draft.RedOtterDir) ? _i18n.T("settings.redotter.none") : _draft.RedOtterDir;
+        }
+
+        static TextBlock LinkItem(string text, string url)
+        {
+            var block = new TextBlock { Margin = new Thickness(0, 0, 12, 0) };
+            var link = new Hyperlink(new Run(text));
+            var style = Application.Current != null ? Application.Current.TryFindResource("StandaloneLink") as Style : null;
+            if (style != null) link.Style = style;
+            link.ToolTip = url;
+            link.Click += delegate { ExternalLinks.OpenUrl(url); };
+            block.Inlines.Add(link);
+            return block;
+        }
+
+        DockPanel LinkRow(string labelKey, params TextBlock[] links)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
+            var label = Dialogs.Label(_i18n.T(labelKey), "CaptionText");
+            _labels.Add(new KeyValuePair<FrameworkElement, string>(label, labelKey));
+            label.Width = 104;
+            label.Margin = new Thickness(0, 1, 0, 0);
+            label.VerticalAlignment = VerticalAlignment.Top;
+            DockPanel.SetDock(label, Dock.Left);
+            row.Children.Add(label);
+            var wrap = new WrapPanel();
+            foreach (var link in links) wrap.Children.Add(link);
+            row.Children.Add(wrap);
+            return row;
         }
 
         string EffectiveLibraryPath()

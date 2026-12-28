@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using MFG.AutoUpgrade.Core;
@@ -209,6 +210,11 @@ namespace MFG.AutoUpgrade.UI
             }
         }
 
+        void OnRedOtterRepoClick(object sender, RoutedEventArgs e)
+        {
+            ExternalLinks.OpenUrl(ExternalLinks.RedOtterUrl);
+        }
+
         async void OnSelectRedOtterClick(object sender, RoutedEventArgs e)
         {
             if (_busy) return;
@@ -315,6 +321,17 @@ namespace MFG.AutoUpgrade.UI
         {
             var block = Lbl(text, styleKey, margin);
             block.SetResourceReference(TextBlock.ForegroundProperty, colorKey);
+            return block;
+        }
+
+        static TextBlock LinkLabel(string text, string styleKey, Action onClick, Thickness? margin = null)
+        {
+            var block = Lbl("", styleKey, margin);
+            var link = new Hyperlink(new Run(text ?? ""));
+            var style = Application.Current != null ? Application.Current.TryFindResource("InlineLink") as Style : null;
+            if (style != null) link.Style = style;
+            link.Click += delegate { onClick(); };
+            block.Inlines.Add(link);
             return block;
         }
 
@@ -687,7 +704,7 @@ namespace MFG.AutoUpgrade.UI
         void RenderRedOtterDetails()
         {
             var header = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
-            header.Children.Add(Lbl(T("details.redotter.title"), "PageTitleText"));
+            header.Children.Add(LinkLabel(T("details.redotter.title"), "PageTitleText", delegate { ExternalLinks.OpenUrl(ExternalLinks.RedOtterUrl); }));
             header.Children.Add(Lbl(T("details.redotter.subtitle"), "CaptionText", new Thickness(0, 4, 0, 0)));
             DetailsPanel.Children.Add(header);
 
@@ -730,7 +747,17 @@ namespace MFG.AutoUpgrade.UI
             var game = res != null ? res.Game : null;
             var header = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
             var title = game != null && !string.IsNullOrWhiteSpace(game.Name) ? game.Name : T("game.unnamed");
-            header.Children.Add(Lbl(title, "PageTitleText"));
+            if (game != null && !string.IsNullOrEmpty(res.GameRoot) && Directory.Exists(res.GameRoot))
+            {
+                var gameRoot = res.GameRoot;
+                var titleLink = LinkLabel(title, "PageTitleText", delegate { ExternalLinks.OpenFolder(gameRoot); });
+                titleLink.ToolTip = gameRoot;
+                header.Children.Add(titleLink);
+            }
+            else
+            {
+                header.Children.Add(Lbl(title, "PageTitleText"));
+            }
             if (game != null)
             {
                 var sub = (string.IsNullOrEmpty(game.Source) ? "" : game.Source + "  ·  ") + RedOtterStatusLabel(res);
@@ -1023,12 +1050,20 @@ namespace MFG.AutoUpgrade.UI
             };
             companionStack.Children.Add(explainToggle);
             companionStack.Children.Add(explainBlock);
-            _companionCheck = new CheckBox { Style = Application.Current.TryFindResource("ToggleSwitch") as Style, Content = T("component." + ComponentKeys.OptiCompanion) + "  ·  " + T("install.companion.optionalTag"), FontWeight = FontWeights.SemiBold };
+            _companionCheck = new CheckBox { Style = Application.Current.TryFindResource("ToggleSwitch") as Style, FontWeight = FontWeights.SemiBold };
             var targetKey = target.Key;
             bool compEnabled;
             if (!_companionEnabled.TryGetValue(targetKey, out compEnabled)) compEnabled = false;
             _companionCheck.IsChecked = compEnabled;
-            companionStack.Children.Add(_companionCheck);
+            var companionRow = new StackPanel { Orientation = Orientation.Horizontal };
+            companionRow.Children.Add(_companionCheck);
+            var companionName = LinkLabel(T("component." + ComponentKeys.OptiCompanion), "RowTitleText", delegate { ExternalLinks.OpenUrl(ExternalLinks.ComponentUrl(ComponentCatalog.OptiCompanion)); });
+            companionName.VerticalAlignment = VerticalAlignment.Center;
+            companionRow.Children.Add(companionName);
+            var companionTag = Lbl("  ·  " + T("install.companion.optionalTag"), "RowTitleText");
+            companionTag.VerticalAlignment = VerticalAlignment.Center;
+            companionRow.Children.Add(companionTag);
+            companionStack.Children.Add(companionRow);
             _companionCombo = new ComboBox { Margin = new Thickness(0, 8, 0, 0), Height = 32 };
             FillReleaseCombo(_companionCombo, ComponentKeys.OptiCompanion, targetKey, null);
             companionStack.Children.Add(_companionCombo);
@@ -1111,17 +1146,21 @@ namespace MFG.AutoUpgrade.UI
             DockPanel.SetDock(hint, Dock.Right);
             top.Children.Add(hint);
 
+            var nameRow = new StackPanel { Orientation = Orientation.Horizontal };
             var check = new CheckBox
             {
                 Style = Application.Current.TryFindResource("ToggleSwitch") as Style,
-                Content = T("component." + def.Key),
                 FontWeight = FontWeights.SemiBold
             };
             var key = target.Key + "|" + def.Key;
             bool enabled;
             if (!_pluginEnabled.TryGetValue(key, out enabled)) enabled = true;
             check.IsChecked = enabled;
-            top.Children.Add(check);
+            nameRow.Children.Add(check);
+            var nameLink = LinkLabel(T("component." + def.Key), "RowTitleText", delegate { ExternalLinks.OpenUrl(ExternalLinks.ComponentUrl(def)); });
+            nameLink.VerticalAlignment = VerticalAlignment.Center;
+            nameRow.Children.Add(nameLink);
+            top.Children.Add(nameRow);
             row.Children.Add(top);
 
             var combo = new ComboBox { Margin = new Thickness(0, 6, 0, 0), Height = 32 };

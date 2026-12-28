@@ -69,7 +69,11 @@
                 Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeHairline}" BorderThickness="1"
                 Cursor="Hand" MouseLeftButtonDown="OnRedOtterCardClick">
           <StackPanel>
-            <TextBlock Text="{Binding [sidebar.redotter]}" Style="{StaticResource SectionTitleText}"/>
+            <TextBlock Style="{StaticResource SectionTitleText}">
+              <Hyperlink Style="{StaticResource InlineLink}" Click="OnRedOtterRepoClick">
+                <Run Text="{Binding [sidebar.redotter]}"/>
+              </Hyperlink>
+            </TextBlock>
             <TextBlock x:Name="RedOtterPathText" Style="{StaticResource MonoText}" Margin="0,5,0,0"/>
             <TextBlock x:Name="RedOtterStatusText" Style="{StaticResource CaptionText}" Margin="0,4,0,8"/>
             <Button x:Name="SelectRedOtterButton" Content="{Binding [btn.selectRedOtter]}" Style="{StaticResource GhostButton}"
