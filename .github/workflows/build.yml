@@ -21,14 +21,16 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@v3
       - name: Build release exe
-        run: dotnet build src\MFG-AutoUpgrade\MFG-AutoUpgrade.csproj -c Release
+        run: msbuild src\MFG-AutoUpgrade\MFG-AutoUpgrade.csproj /restore /p:Configuration=Release
       - name: Collect single-file artifact
         shell: pwsh
         run: |
-          $exe = "src\MFG-AutoUpgrade\bin\Release\net48\MFG-AutoUpgrade.exe"
+          $exe = "src\MFG-AutoUpgrade\bin\Release\MFG-AutoUpgrade.exe"
           if (-not (Test-Path $exe)) { throw "Expected output not found: $exe" }
-          $extra = Get-ChildItem "src\MFG-AutoUpgrade\bin\Release\net48" -File | Where-Object { $_.Name -in @("MFG-AutoUpgrade.exe.config", "MFG-AutoUpgrade.pdb") }
+          $extra = Get-ChildItem "src\MFG-AutoUpgrade\bin\Release" -File | Where-Object { $_.Name -in @("MFG-AutoUpgrade.exe.config", "MFG-AutoUpgrade.pdb") }
           if ($extra) { Write-Host "Unexpected companion files:" $extra.Name }
           New-Item -ItemType Directory -Force -Path artifact | Out-Null
           Copy-Item $exe artifact\MFG-AutoUpgrade.exe

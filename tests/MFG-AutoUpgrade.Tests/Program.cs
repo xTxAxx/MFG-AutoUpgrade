@@ -975,7 +975,7 @@ namespace MFG.AutoUpgrade.Tests
                 Assert(!File.Exists(Path.Combine(pluginDir, "MFGUnlocker.asi")), "manual mfg removed");
                 Assert(File.Exists(Path.Combine(pluginDir, "CameraFilters.asi")), "camera filters untouched");
                 Assert(File.ReadAllBytes(Path.Combine(pluginDir, "MFGUnlocker-v1.8.2.asi")).SequenceEqual(fa.MfgDll), "mfg dll content");
-                Assert(!Directory.GetFiles(pluginDir).Any(f => f.Contains("rtx", StringComparison.OrdinalIgnoreCase)), "no RTX-only files installed");
+                Assert(!Directory.GetFiles(pluginDir).Any(f => f.IndexOf("rtx", StringComparison.OrdinalIgnoreCase) >= 0), "no RTX-only files installed");
 
                 // Providers
                 var fmFolder = Path.Combine(customDir, "dlssg-to-xefg-31-by-FakeMichau");

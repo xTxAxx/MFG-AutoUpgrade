@@ -258,7 +258,7 @@ namespace MFG.AutoUpgrade.Core
             // 3) Clear component records for this target, keep official snapshot for future restores.
             if (state != null)
             {
-                var record = state.FindTarget(plan.Target.Key);
+                var record = state.Data.FindTarget(plan.Target.Key);
                 if (record != null && record.Components != null && record.Components.Count > 0)
                 {
                     record.Components.Clear();
