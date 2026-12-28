@@ -98,7 +98,7 @@
                   HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnLibraryRefreshClick"
                   ToolTip="{Binding [btn.refreshLibrary]}" ui:UiAttach.Icon="{x:Static ui:UiAttach.RefreshGlyph}"/>
         </Grid>
-        <TextBlock x:Name="LibraryInfoText" DockPanel.Dock="Top" Style="{StaticResource FaintText}" Margin="16,0,14,6"/>
+        <TextBlock x:Name="LibraryInfoText" DockPanel.Dock="Top" Style="{StaticResource FaintText}" Margin="16,0,14,6" Visibility="Collapsed"/>
 
         <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ThemeHairline}" Padding="14,10">
           <TextBlock Text="{Binding [sidebar.hint]}" Style="{StaticResource FaintText}"/>

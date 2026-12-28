@@ -46,7 +46,7 @@ MFG AutoUpgrade 是一个 Windows 小工具，用来给 **RedOtter 目录本身*
    - 三个帧生成插件可以一起安装，进入游戏后在 OptiScaler 菜单里切换要使用的那个。
    - "MFGUnlocker 1.8+ 配套 OptiScaler"是可选项，建议与 MFG Unlocker 版本对应（例如 MFG Unlocker v1.8.2 搭配 mfgunlocker-v1.8.2）。
    - 点"安装所选"。如果弹出覆盖提示，确认即可；如果提示游戏正在运行，先关闭游戏再重试。
-5. **还原为官方原版**：想恢复干净状态时，点"还原为官方 OptiScaler 并移除 MFG 文件"，勾选要删除的项目并确认。之前安装配套 OptiScaler 时会自动备份官方原版，这里会用备份恢复。
+5. **移除与还原**：想恢复干净状态时，点安装按钮旁边的"移除与还原"，勾选要删除的项目并确认（把当前游戏或 RedOtter 目录还原为官方原版 OptiScaler，并移除 MFG Unlocker 和 dlssg-to-xefg / XeFG-ACO 插件）。之前安装配套 OptiScaler 时会自动备份官方原版，这里会用备份恢复。
 
 几个小提示：
 

@@ -771,18 +771,15 @@ namespace MFG.AutoUpgrade.UI
             if (selectIndex >= 0) GameList.SelectedIndex = selectIndex;
             _suppressSelection = false;
             GameCountText.Text = _library != null && _library.Loaded ? T("sidebar.gameCount", count) : "";
-            if (_library == null)
-            {
-                LibraryInfoText.Text = "";
-            }
-            else if (!_library.Loaded)
+            if (_library != null && !_library.Loaded)
             {
                 LibraryInfoText.Text = T("library.error", _library.Path, T(_library.ErrorKey ?? "error.library.invalid"));
+                LibraryInfoText.Visibility = Visibility.Visible;
             }
             else
             {
-                LibraryInfoText.Text = T("library.loaded", _library.Path, count);
-                LibraryInfoText.ToolTip = _library.Path;
+                LibraryInfoText.Text = "";
+                LibraryInfoText.Visibility = Visibility.Collapsed;
             }
         }
 
@@ -875,7 +872,6 @@ namespace MFG.AutoUpgrade.UI
             }
 
             DetailsPanel.Children.Add(BuildInstallCard(_currentTarget, _currentScan));
-            DetailsPanel.Children.Add(BuildRestoreCard());
             DetailsPanel.Children.Add(BuildInfoCard(_currentTarget, null));
             DetailsPanel.Children.Add(BuildStatusCard(_currentTarget, _currentScan));
         }
@@ -940,7 +936,6 @@ namespace MFG.AutoUpgrade.UI
             }
 
             DetailsPanel.Children.Add(BuildInstallCard(_currentTarget, _currentScan));
-            DetailsPanel.Children.Add(BuildRestoreCard());
             DetailsPanel.Children.Add(BuildInfoCard(_currentTarget, res));
             DetailsPanel.Children.Add(BuildStatusCard(_currentTarget, _currentScan));
         }
@@ -1252,6 +1247,13 @@ namespace MFG.AutoUpgrade.UI
             UiAttach.SetIcon(_installButton, UiAttach.DownloadGlyph);
             _installButton.Click += OnInstallClick;
             buttonRow.Children.Add(_installButton);
+            _restoreButton = new Button { Content = T("restore.button"), IsEnabled = !_busy, Margin = new Thickness(8, 0, 0, 0) };
+            var restoreStyle = Application.Current.TryFindResource("GhostButton") as Style;
+            if (restoreStyle != null) _restoreButton.Style = restoreStyle;
+            _restoreButton.Foreground = Theme.Brush("ThemeDanger");
+            UiAttach.SetIcon(_restoreButton, UiAttach.RestoreGlyphSmall);
+            _restoreButton.Click += OnRestoreClick;
+            buttonRow.Children.Add(_restoreButton);
             _cancelInstallButton = new Button { Content = T("install.cancelButton"), Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed };
             var ghostStyle = Application.Current.TryFindResource("GhostButton") as Style;
             if (ghostStyle != null) _cancelInstallButton.Style = ghostStyle;
@@ -1501,6 +1503,19 @@ namespace MFG.AutoUpgrade.UI
             UpdateInstallState();
         }
 
+        string TargetPathDisplay(InstallTarget target, string fullPath)
+        {
+            if (target == null || string.IsNullOrEmpty(target.Root) || string.IsNullOrEmpty(fullPath)) return fullPath;
+            var root = target.Root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (fullPath.Length > root.Length
+                && fullPath.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                && (fullPath[root.Length] == Path.DirectorySeparatorChar || fullPath[root.Length] == Path.AltDirectorySeparatorChar))
+            {
+                return T("path.targetRoot") + fullPath.Substring(root.Length);
+            }
+            return fullPath;
+        }
+
         void UpdatePluginPreview(TextBlock preview, string componentKey, ComboBox combo, InstallTarget target)
         {
             UpdateUpdateHint(UpdateHintFor(componentKey), componentKey, combo);
@@ -1521,11 +1536,11 @@ namespace MFG.AutoUpgrade.UI
             preview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
             if (componentKey == ComponentKeys.MfgUnlocker)
             {
-                preview.Text = T("install.previewFile", Path.Combine(target.PluginDir, sel.FileName));
+                preview.Text = T("install.previewFile", TargetPathDisplay(target, Path.Combine(target.PluginDir, sel.FileName)));
             }
             else
             {
-                preview.Text = T("install.previewFolder", Path.Combine(target.CustomDir, sel.FolderName));
+                preview.Text = T("install.previewFolder", TargetPathDisplay(target, Path.Combine(target.CustomDir, sel.FolderName)));
             }
         }
 
@@ -1572,8 +1587,8 @@ namespace MFG.AutoUpgrade.UI
             var newDesc = T("status.binary.companion", rel.Tag);
             bool alreadySame = scan != null && scan.Binary != null && scan.Binary.Kind == "companion"
                 && string.Equals(scan.Binary.CompanionTag, rel.Tag, StringComparison.OrdinalIgnoreCase);
-            if (alreadySame) _companionPreview.Text = T("install.companion.alreadySame", target.OptiBinaryPath);
-            else _companionPreview.Text = T("install.companion.preview", currentDesc, target.OptiBinaryPath, newDesc);
+            if (alreadySame) _companionPreview.Text = T("install.companion.alreadySame", TargetPathDisplay(target, target.OptiBinaryPath));
+            else _companionPreview.Text = T("install.companion.preview", currentDesc, TargetPathDisplay(target, target.OptiBinaryPath), newDesc);
             // Non-blocking hint when the companion tag does not match the selected MFG Unlocker version.
             var mfgRel = SelectedReleaseInfo(_mfgCombo);
             if (mfgRel != null && !string.IsNullOrEmpty(mfgRel.Tag))
@@ -1627,26 +1642,6 @@ namespace MFG.AutoUpgrade.UI
             if (rel == null) return false;
             var sel = ComponentCatalog.SelectAsset(componentKey, rel);
             return sel.Ok;
-        }
-
-        // ------------------------------------------------------------------ restore card
-
-        Border BuildRestoreCard()
-        {
-            var card = Card();
-            card.Margin = new Thickness(0, 0, 0, 14);
-            var stack = new StackPanel();
-            stack.Children.Add(Lbl(T("restore.heading"), "RowTitleText"));
-            stack.Children.Add(Lbl(T("restore.description"), "CaptionText", new Thickness(0, 4, 0, 10)));
-            _restoreButton = new Button { Content = T("restore.button"), HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = !_busy };
-            var ghostStyle = Application.Current.TryFindResource("GhostButton") as Style;
-            if (ghostStyle != null) _restoreButton.Style = ghostStyle;
-            _restoreButton.Foreground = Theme.Brush("ThemeDanger");
-            UiAttach.SetIcon(_restoreButton, UiAttach.RestoreGlyphSmall);
-            _restoreButton.Click += OnRestoreClick;
-            stack.Children.Add(_restoreButton);
-            card.Child = stack;
-            return card;
         }
 
         // ------------------------------------------------------------------ error text

@@ -158,7 +158,7 @@ tests/MFG-AutoUpgrade.Tests/Program.cs    15 个沙盒/集成测试
 
 1. **启动**（`App.OnStartup`）：`AppPaths.Resolve` → `AppLogger` → 读取嵌入资源 `MFG.AutoUpgrade.i18n.<culture>.json`（`BuiltInCultures` 定义内置语言）→ `SettingsStore.Load` → `I18n.SetLanguage` → `StateStore` → `AppServices`（`RebuildHttp()`）→ `Theme.Resources` 加入 Application.Resources + `Theme.Apply(settings.Theme)` → `MainWindow`。UI 线程未处理异常会写日志并弹 `error.unexpected`。
 2. **主窗口刷新**（`MainWindow.xaml.cs`）：`Loaded` → `LoadCachedReleases()`（读 releases 缓存）→ `RefreshLocalAsync()`（后台 `ComputeLocal`：校验 RedOtter、读 library、解析每个游戏、检查运行状态、对当前目标 `TargetInspector.Scan`）→ `ApplySnapshot` → `RenderAll()`（`UpdateRedOtterCard` / `RenderGameList` / `RenderDetails` / `UpdateFooter`；详情区每次清空重建）→ 并行发起的 `LoadReleasesAsync()` 顺序拉 4 个仓库并 `ReleaseCache.Save`，失败记入 `_releaseErrors` 并在安装卡片顶部提示"已使用本地缓存"，本轮结束再刷新一次。
-   - 详情渲染：RedOtter 无效 → 仅警告框；游戏不可用 → 基本信息 + 原因警告；可用 → 安装卡片 + 还原卡片 + 信息卡片 + 状态卡片。
+   - 详情渲染：RedOtter 无效 → 仅警告框；游戏不可用 → 基本信息 + 原因警告；可用 → 安装卡片（按钮行含"安装所选"与"移除与还原"）+ 信息卡片 + 状态卡片。
    - 勾选状态与所选版本存在内存字典（键 `target.Key|componentKey`），不持久化；插件默认勾选，配套 OptiScaler 默认不勾选。
 3. **安装流程**：`OnInstallClick` → `RefreshLocalSilentAsync` → `new Installer(...).BuildPlan` → 按 `BlockKey` 弹对应提示（`error.gameRunning` 可"刷新后重试"；`error.permission.denied` 走 `HandlePermissionPrompt`：非管理员可 UAC 重启，已管理员直接报错）→ 冲突对话框 → `RunInstallAsync`（`Task.Run(ExecuteAsync)`，`Progress<InstallProgress>` 更新进度条）→ 结果对话框 → `RefreshLocalAsync`。
 4. **还原流程**：`OnRestoreClick` → `BuildPlan` → 无可做项时按 `BinaryAction` 提示 → `ShowRestoreDialog` → `Task.Run(Execute)` → 结果对话框 → 刷新。

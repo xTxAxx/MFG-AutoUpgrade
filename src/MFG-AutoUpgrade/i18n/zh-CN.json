@@ -79,7 +79,6 @@
   "game.redotter.installed": "RedOtter 已安装",
   "game.redotter.incomplete": "RedOtter 已安装（不完整）",
 
-  "library.loaded": "游戏库：{0}（共 {1} 个）",
   "library.error": "读取游戏库失败：{0}（{1}）。可在设置中修改游戏库路径。",
 
   "status.notInstalled": "未安装",
@@ -95,7 +94,7 @@
   "status.manualProviderSummary": "手动安装的多帧生成插件：{0} 个",
   "status.manualProvidersLabel": "其他多帧生成插件",
   "status.binary.missing": "未找到",
-  "status.binary.official": "RedOtter 官方原版",
+  "status.binary.official": "RedOtter 官方原版 OptiScaler",
   "status.binary.companion": "配套 OptiScaler {0}",
   "status.binary.unknown": "官方或其他版本（无法确定）",
   "status.binary.unknownPe": "官方或其他版本（无法确定，文件版本 {0}）",
@@ -118,6 +117,7 @@
   "update.readyHint": "点击安装所选即可更新",
   "update.app.available": "新版本 {0}",
   "update.app.tooltip": "发现新版本 {0}，点击打开 Release 页面",
+  "path.targetRoot": "目标路径",
   "install.previewFile": "将写入：{0}",
   "install.previewFolder": "将写入文件夹：{0}",
   "install.releaseErrorHeading": "获取版本列表失败（已使用本地缓存）",
@@ -149,9 +149,7 @@
   "result.skippedSame": "版本相同，已跳过",
   "result.skippedTag": "跳过",
 
-  "restore.heading": "还原为官方原版",
-  "restore.description": "将当前选中的游戏或 RedOtter 目录还原为 RedOtter 官方原版 OptiScaler，并删除 MFG Unlocker 和 dlssg-to-xefg / XeFG-ACO 的多帧生成插件目录。",
-  "restore.button": "还原为官方 OptiScaler 并移除 MFG 文件",
+  "restore.button": "移除与还原",
   "restore.title": "还原为官方 OptiScaler 并移除 MFG 文件",
   "restore.resultsTitle": "还原结果",
   "restore.resultsHeading": "处理结果：",

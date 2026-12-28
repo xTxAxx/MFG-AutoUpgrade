@@ -79,7 +79,6 @@
   "game.redotter.installed": "RedOtter installed",
   "game.redotter.incomplete": "RedOtter installed (incomplete)",
 
-  "library.loaded": "Library: {0} ({1} games)",
   "library.error": "Couldn't read the game library: {0} ({1}). You can change the library path in Settings.",
 
   "status.notInstalled": "Not installed",
@@ -95,7 +94,7 @@
   "status.manualProviderSummary": "{0} manually installed frame generation plugin(s)",
   "status.manualProvidersLabel": "Other frame generation plugins",
   "status.binary.missing": "Not found",
-  "status.binary.official": "Official RedOtter build",
+  "status.binary.official": "Official RedOtter OptiScaler build",
   "status.binary.companion": "Companion OptiScaler {0}",
   "status.binary.unknown": "Official or other build (unknown)",
   "status.binary.unknownPe": "Official or other build (unknown, file version {0})",
@@ -118,6 +117,7 @@
   "update.readyHint": "Click Install Selected to update",
   "update.app.available": "New version {0}",
   "update.app.tooltip": "New version {0} available - click to open the release page",
+  "path.targetRoot": "target path",
   "install.previewFile": "Will write: {0}",
   "install.previewFolder": "Will write to folder: {0}",
   "install.releaseErrorHeading": "Couldn't fetch the release list (using local cache)",
@@ -149,9 +149,7 @@
   "result.skippedSame": "Same version, skipped",
   "result.skippedTag": "skipped",
 
-  "restore.heading": "Restore official build",
-  "restore.description": "Restores the selected game or RedOtter folder to the official RedOtter OptiScaler and removes the MFG Unlocker and dlssg-to-xefg / XeFG-ACO frame generation plugin folders.",
-  "restore.button": "Restore official OptiScaler and remove MFG files",
+  "restore.button": "Remove and restore",
   "restore.title": "Restore official OptiScaler and remove MFG files",
   "restore.resultsTitle": "Restore results",
   "restore.resultsHeading": "Results:",
