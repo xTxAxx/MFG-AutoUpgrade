@@ -26,6 +26,7 @@
   "theme.dark": "深色",
   "theme.classic": "经典白",
   "theme.midnight": "午夜蓝",
+  "theme.tooltip": "主题：{0}（点击切换）",
 
   "component.mfg-unlocker": "MFG Unlocker",
   "component.dlssg-to-xefg": "dlssg-to-xefg（FakeMichau）",
@@ -115,6 +116,8 @@
   "upgrade.tooltip": "将全部组件切换到最新版本并开始安装",
   "update.availableHint": "有新版本 {0}，点击切换",
   "update.readyHint": "点击安装所选即可更新",
+  "update.app.available": "新版本 {0}",
+  "update.app.tooltip": "发现新版本 {0}，点击打开 Release 页面",
   "install.previewFile": "将写入：{0}",
   "install.previewFolder": "将写入文件夹：{0}",
   "install.releaseErrorHeading": "获取版本列表失败（已使用本地缓存）",

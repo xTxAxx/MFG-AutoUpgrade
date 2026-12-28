@@ -45,6 +45,12 @@
         <TextBlock x:Name="VersionText" FontSize="11.5" Foreground="{DynamicResource ThemeFaint}" Margin="8,2,0,0" VerticalAlignment="Center"/>
       </StackPanel>
       <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
+        <Button x:Name="UpdateAppButton" Foreground="{DynamicResource ThemeAccentText}" Style="{StaticResource SubtleButton}"
+                Height="28" MinHeight="0" Padding="8,0" Margin="0,0,2,0" Visibility="Collapsed"
+                WindowChrome.IsHitTestVisibleInChrome="True" Click="OnUpdateAppClick"
+                ui:UiAttach.Icon="{x:Static ui:UiAttach.AppUpdateGlyph}"/>
+        <Button x:Name="ThemeButton" Style="{StaticResource IconButton}" WindowChrome.IsHitTestVisibleInChrome="True"
+                Click="OnThemeClick" ui:UiAttach.Icon="{x:Static ui:UiAttach.ThemeGlyph}"/>
         <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" WindowChrome.IsHitTestVisibleInChrome="True"
                 Click="OnSettingsClick" ToolTip="{Binding [btn.settings]}" ui:UiAttach.Icon="{x:Static ui:UiAttach.SettingsGlyph}"/>
         <Button x:Name="MinBtn" Style="{StaticResource CaptionButton}" Click="OnMinClick" WindowChrome.IsHitTestVisibleInChrome="True"

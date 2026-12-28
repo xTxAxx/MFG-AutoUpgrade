@@ -26,6 +26,7 @@
   "theme.dark": "Dark",
   "theme.classic": "Classic",
   "theme.midnight": "Midnight",
+  "theme.tooltip": "Theme: {0} (click to switch)",
 
   "component.mfg-unlocker": "MFG Unlocker",
   "component.dlssg-to-xefg": "dlssg-to-xefg (FakeMichau)",
@@ -115,6 +116,8 @@
   "upgrade.tooltip": "Switch all components to the latest versions and start installation",
   "update.availableHint": "New version {0} available - click to switch",
   "update.readyHint": "Click Install Selected to update",
+  "update.app.available": "New version {0}",
+  "update.app.tooltip": "New version {0} available - click to open the release page",
   "install.previewFile": "Will write: {0}",
   "install.previewFolder": "Will write to folder: {0}",
   "install.releaseErrorHeading": "Couldn't fetch the release list (using local cache)",

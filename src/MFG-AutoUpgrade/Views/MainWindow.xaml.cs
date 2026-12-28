@@ -30,6 +30,9 @@ namespace MFG.AutoUpgrade.UI
         bool _releasesLoading;
         CancellationTokenSource _releaseCts;
         CancellationTokenSource _opCts;
+        CancellationTokenSource _appUpdateCts;
+        ReleaseInfo _newerAppRelease;
+        static readonly string[] ThemeCycle = { "auto", "light", "dark", "classic", "midnight" };
 
         // Local snapshot state
         RedOtterValidation _redOtterValidation;
@@ -62,6 +65,7 @@ namespace MFG.AutoUpgrade.UI
             InitializeComponent();
             DataContext = Loc.Instance;
             VersionText.Text = _svc.Version;
+            UpdateThemeButtonTooltip();
             Loaded += OnWindowLoaded;
             Closing += OnWindowClosing;
             StateChanged += OnWindowStateChanged;
@@ -78,6 +82,7 @@ namespace MFG.AutoUpgrade.UI
             LoadCachedReleases();
             await RefreshLocalAsync();
             _ = LoadReleasesAsync();
+            _ = CheckAppUpdateAsync();
         }
 
         void OnWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)
@@ -85,6 +90,7 @@ namespace MFG.AutoUpgrade.UI
             _closing = true;
             try { if (_releaseCts != null) _releaseCts.Cancel(); } catch { }
             try { if (_opCts != null) _opCts.Cancel(); } catch { }
+            try { if (_appUpdateCts != null) _appUpdateCts.Cancel(); } catch { }
             SaveWindowPlacement();
         }
 
@@ -197,10 +203,11 @@ namespace MFG.AutoUpgrade.UI
             if (_busy || _releasesLoading) return;
             Status(T("status.refreshing"));
             await LoadReleasesAsync();
+            _ = CheckAppUpdateAsync();
             Status(T("status.refreshed"));
         }
 
-        async void OnSettingsClick(object sender, RoutedEventArgs e)
+        async         void OnSettingsClick(object sender, RoutedEventArgs e)
         {
             if (_busy) return;
             if (SettingsDialog.ShowDialog(this, _svc))
@@ -209,6 +216,48 @@ namespace MFG.AutoUpgrade.UI
                 RenderAll();
                 await RefreshLocalAsync();
             }
+        }
+
+        void OnThemeClick(object sender, RoutedEventArgs e)
+        {
+            var current = SettingsStore.NormalizeTheme(_svc.Settings.Theme);
+            int index = 0;
+            for (int i = 0; i < ThemeCycle.Length; i++)
+            {
+                if (string.Equals(ThemeCycle[i], current, StringComparison.OrdinalIgnoreCase)) { index = i; break; }
+            }
+            var next = ThemeCycle[(index + 1) % ThemeCycle.Length];
+            _svc.Settings.Theme = next;
+            _svc.SaveSettings();
+            Theme.Apply(next);
+            UpdateThemeButtonTooltip();
+        }
+
+        void OnUpdateAppClick(object sender, RoutedEventArgs e)
+        {
+            if (_newerAppRelease == null) return;
+            var url = !string.IsNullOrEmpty(_newerAppRelease.HtmlUrl) ? _newerAppRelease.HtmlUrl : ExternalLinks.ProjectUrl + "/releases";
+            ExternalLinks.OpenUrl(url);
+        }
+
+        void UpdateThemeButtonTooltip()
+        {
+            if (ThemeButton == null) return;
+            var mode = SettingsStore.NormalizeTheme(_svc.Settings.Theme);
+            ThemeButton.ToolTip = T("theme.tooltip", T("theme." + mode));
+        }
+
+        void UpdateNewerReleaseButton()
+        {
+            if (UpdateAppButton == null) return;
+            if (_newerAppRelease == null)
+            {
+                UpdateAppButton.Visibility = Visibility.Collapsed;
+                return;
+            }
+            UpdateAppButton.Content = T("update.app.available", _newerAppRelease.Tag);
+            UpdateAppButton.ToolTip = T("update.app.tooltip", _newerAppRelease.Tag);
+            UpdateAppButton.Visibility = Visibility.Visible;
         }
 
         void OnRedOtterRepoClick(object sender, RoutedEventArgs e)
@@ -455,6 +504,62 @@ namespace MFG.AutoUpgrade.UI
             }
         }
 
+        static Version ParseVersionTag(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return null;
+            var s = text.Trim();
+            if (s.StartsWith("v", StringComparison.OrdinalIgnoreCase)) s = s.Substring(1);
+            int cut = s.IndexOf('-');
+            if (cut >= 0) s = s.Substring(0, cut);
+            cut = s.IndexOf('+');
+            if (cut >= 0) s = s.Substring(0, cut);
+            Version v;
+            if (!Version.TryParse(s, out v)) return null;
+            if (v.Major < 0 || v.Minor < 0) return null;
+            return new Version(v.Major, v.Minor, v.Build > 0 ? v.Build : 0);
+        }
+
+        async Task CheckAppUpdateAsync()
+        {
+            if (_appUpdateCts != null) return;
+            var cts = new CancellationTokenSource();
+            _appUpdateCts = cts;
+            try
+            {
+                var releases = await _svc.Http.FetchReleasesAsync("xTxAxx", "MFG-AutoUpgrade", cts.Token);
+                var current = ParseVersionTag(_svc.Version);
+                if (current == null) return;
+                Version best = null;
+                ReleaseInfo newest = null;
+                foreach (var rel in releases)
+                {
+                    if (rel == null || rel.Draft) continue;
+                    var v = ParseVersionTag(rel.Tag);
+                    if (v == null) continue;
+                    if (best == null || v.CompareTo(best) > 0)
+                    {
+                        best = v;
+                        newest = rel;
+                    }
+                }
+                if (best != null && best.CompareTo(current) > 0)
+                {
+                    _newerAppRelease = newest;
+                    if (!_closing) UpdateNewerReleaseButton();
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                _svc.Log.Warn("App update check failed: " + ex.Message);
+            }
+            finally
+            {
+                if (_appUpdateCts == cts) _appUpdateCts = null;
+                try { cts.Dispose(); } catch { }
+            }
+        }
+
         class LocalSnapshot
         {
             public RedOtterValidation Validation;
@@ -583,6 +688,8 @@ namespace MFG.AutoUpgrade.UI
             RenderGameList();
             RenderDetails();
             UpdateFooter();
+            UpdateThemeButtonTooltip();
+            UpdateNewerReleaseButton();
         }
 
         void UpdateFooter()
