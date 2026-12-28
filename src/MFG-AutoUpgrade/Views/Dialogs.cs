@@ -241,12 +241,27 @@ namespace MFG.AutoUpgrade.UI
             panel.Children.Add(Label(i18n.T("dialog.conflict.intro"), "BodyText", new Thickness(0, 0, 0, 12)));
 
             var optionalBoxes = new List<KeyValuePair<CheckBox, string>>();
+            var optionalConflicts = new List<ConflictItem>();
             var seenOptional = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var requiredPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var comp in plan.Components)
             {
                 if (comp.Action != "install" || comp.ErrorKey != null || comp.Conflicts.Count == 0) continue;
+                var hasRequiredConflict = false;
+                foreach (var conflict in comp.Conflicts)
+                {
+                    if (conflict.Optional)
+                    {
+                        if (seenOptional.Add(conflict.Path)) optionalConflicts.Add(conflict);
+                    }
+                    else
+                    {
+                        hasRequiredConflict = true;
+                    }
+                }
+                if (!hasRequiredConflict) continue;
+
                 var card = new Border { Margin = new Thickness(0, 0, 0, 10) };
                 card.SetResourceReference(FrameworkElement.StyleProperty, "CardStyle");
                 var stack = new StackPanel();
@@ -255,35 +270,24 @@ namespace MFG.AutoUpgrade.UI
                 stack.Children.Add(Label(targetText, "MonoText", new Thickness(0, 4, 0, 6)));
                 foreach (var conflict in comp.Conflicts)
                 {
-                    if (conflict.Optional)
+                    if (conflict.Optional) continue;
+                    requiredPaths.Add(conflict.Path);
+                    string line;
+                    if (conflict.Kind == "replace-binary")
                     {
-                        if (!seenOptional.Add(conflict.Path)) continue; // same manual folder may be listed by two plugins
-                        var box = new CheckBox { IsChecked = conflict.CheckedByDefault, Margin = new Thickness(0, 2, 0, 2) };
-                        box.Content = i18n.T("dialog.conflict.manualProvider", conflict.Path);
-                        box.SetResourceReference(Control.ForegroundProperty, "ThemeInk");
-                        optionalBoxes.Add(new KeyValuePair<CheckBox, string>(box, conflict.Path));
-                        stack.Children.Add(box);
+                        var existing = string.IsNullOrEmpty(comp.ExistingVersion) ? i18n.T("version.unknown") : comp.ExistingVersion;
+                        line = i18n.T("dialog.conflict.replaceBinary", existing, comp.Tag);
+                    }
+                    else if (conflict.Kind == "old-provider")
+                    {
+                        line = i18n.T("dialog.conflict.oldProvider", conflict.Path, string.IsNullOrEmpty(conflict.ExistingVersion) ? i18n.T("version.unknown") : conflict.ExistingVersion);
                     }
                     else
                     {
-                        requiredPaths.Add(conflict.Path);
-                        string line;
-                        if (conflict.Kind == "replace-binary")
-                        {
-                            var existing = string.IsNullOrEmpty(comp.ExistingVersion) ? i18n.T("version.unknown") : comp.ExistingVersion;
-                            line = i18n.T("dialog.conflict.replaceBinary", existing, comp.Tag);
-                        }
-                        else if (conflict.Kind == "old-provider")
-                        {
-                            line = i18n.T("dialog.conflict.oldProvider", conflict.Path, string.IsNullOrEmpty(conflict.ExistingVersion) ? i18n.T("version.unknown") : conflict.ExistingVersion);
-                        }
-                        else
-                        {
-                            var existing = conflict.ExistingManual ? i18n.T("version.manual") : conflict.ExistingVersion;
-                            line = i18n.T("dialog.conflict.oldAsi", conflict.Path, existing);
-                        }
-                        stack.Children.Add(Label(line, "CaptionText", new Thickness(0, 2, 0, 2)));
+                        var existing = conflict.ExistingManual ? i18n.T("version.manual") : conflict.ExistingVersion;
+                        line = i18n.T("dialog.conflict.oldAsi", conflict.Path, existing);
                     }
+                    stack.Children.Add(Label(line, "CaptionText", new Thickness(0, 2, 0, 2)));
                 }
                 if (comp.ComponentKey == ComponentKeys.OptiCompanion)
                 {
@@ -295,12 +299,49 @@ namespace MFG.AutoUpgrade.UI
                 panel.Children.Add(card);
             }
 
+            // Manual/unknown items do not belong to any single component, so they are listed in their own card at the bottom.
+            if (optionalConflicts.Count > 0)
+            {
+                var card = new Border { Margin = new Thickness(0, 0, 0, 10) };
+                card.SetResourceReference(FrameworkElement.StyleProperty, "CardStyle");
+                var stack = new StackPanel();
+                stack.Children.Add(Label(i18n.T("dialog.conflict.optionalHeading"), "RowTitleText"));
+                stack.Children.Add(Label(i18n.T("dialog.conflict.optionalIntro"), "CaptionText", new Thickness(0, 3, 0, 8)));
+                foreach (var conflict in optionalConflicts)
+                {
+                    var box = new CheckBox { IsChecked = conflict.CheckedByDefault, Margin = new Thickness(0, 2, 0, 2) };
+                    box.Content = conflict.Kind == "old-asi-manual"
+                        ? i18n.T("dialog.conflict.manualMfg", conflict.Path)
+                        : i18n.T("dialog.conflict.manualProvider", conflict.Path);
+                    box.SetResourceReference(Control.ForegroundProperty, "ThemeInk");
+                    optionalBoxes.Add(new KeyValuePair<CheckBox, string>(box, conflict.Path));
+                    stack.Children.Add(box);
+                }
+                var warning = Label(i18n.T("dialog.conflict.optionalWarning"), "CaptionText", new Thickness(0, 8, 0, 0));
+                warning.SetResourceReference(TextBlock.ForegroundProperty, "ThemeWarning");
+                stack.Children.Add(warning);
+                card.Child = stack;
+                panel.Children.Add(card);
+            }
+
             var result = (HashSet<string>)null;
             var cancel = MakeButton(i18n.T("dialog.cancel"), false);
             cancel.Click += delegate { window.Close(); };
             var confirm = MakeButton(i18n.T("dialog.conflict.confirm"), true, 130);
             confirm.Click += delegate
             {
+                var kept = new List<string>();
+                foreach (var pair in optionalBoxes)
+                {
+                    if (pair.Key.IsChecked != true) kept.Add(pair.Value);
+                }
+                if (kept.Count > 0)
+                {
+                    var proceed = Confirm(window, i18n.T("dialog.conflict.keptTitle"),
+                        i18n.T("dialog.conflict.keptMessage", string.Join("\n", kept.ToArray())),
+                        i18n.T("dialog.conflict.keptContinue"), i18n.T("dialog.conflict.keptBack"));
+                    if (!proceed) return;
+                }
                 var set = new HashSet<string>(requiredPaths, StringComparer.OrdinalIgnoreCase);
                 foreach (var pair in optionalBoxes)
                 {

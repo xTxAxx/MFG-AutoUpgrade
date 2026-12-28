@@ -34,6 +34,7 @@ namespace MFG.AutoUpgrade.Tests
             Run("Zip safety (zip slip)", TestZipSafety);
             Run("GitHub client: fetch, retry, limit, download, cache", TestGitHubClient);
             Run("Installer end-to-end for RedOtter directory + restore", TestInstallerRedOtter);
+            Run("Installer keeps unticked manual MFG and provider conflicts", TestOptionalConflictsKept);
             Run("Installer end-to-end for game target + restore", TestInstallerGame);
             Run("Restore unknown binary with optional snapshot", TestRestoreUnknown);
             Run("Process detector path matching", TestProcessDetector);
@@ -1066,6 +1067,60 @@ namespace MFG.AutoUpgrade.Tests
                 AssertEqual("official", scanRestored.Binary.Kind, "binary detected official after restore");
                 AssertEqual(0, scanRestored.MfgInstallations.Count, "no mfg after restore");
                 Assert(scanRestored.Providers.Count == 0, "no providers after restore");
+            }
+        }
+
+        static void TestOptionalConflictsKept()
+        {
+            using (var sb = new Sandbox())
+            {
+                var fa = new FakeAssets();
+                Dictionary<string, List<ReleaseInfo>> releases;
+                var mfgRel = MakeFullReleases(fa, "k", out releases);
+                var client = fa.MakeClient();
+                var installer = new Installer(client, sb.Paths, sb.State, sb.Log);
+
+                var red = Path.Combine(sb.Root, "RedOtterKeep");
+                var pluginDir = Path.Combine(red, "OptiScaler", "plugins");
+                var customDir = Path.Combine(red, "OptiScaler", "custom");
+                Directory.CreateDirectory(pluginDir);
+                Directory.CreateDirectory(customDir);
+                var officialBytes = MakePe(0x8664, 31);
+                WriteBytes(Path.Combine(red, "OptiScaler.dll"), officialBytes);
+                WriteBytes(Path.Combine(red, "RedOtter.exe"), officialBytes);
+                WriteBytes(Path.Combine(red, "Setup.ps1"), officialBytes);
+                WriteBytes(Path.Combine(pluginDir, "MFGUnlocker.asi"), B("old-manual"));
+                var manualProviderDll = Path.Combine(customDir, "dlssg-to-xefg", "dlssg", ComponentNaming.ProviderDllFileName);
+                WriteBytes(manualProviderDll, B("manual-provider"));
+
+                var target = TargetResolver.ResolveRedOtter(red);
+                var scan = TargetInspector.Scan(target, sb.State.Data, releases, sb.Paths.DataDir);
+                var requests = new List<InstallRequest>
+                {
+                    fa.Request(ComponentKeys.MfgUnlocker, mfgRel),
+                    fa.Request(ComponentKeys.DlssgToXefg, releases[ComponentKeys.DlssgToXefg][0])
+                };
+                var plan = installer.BuildPlan(target, requests, scan);
+                Assert(plan.BlockKey == null, "keep plan ok: " + plan.BlockKey + " " + plan.BlockDetail);
+                Assert(plan.HasConflicts, "keep plan has optional conflicts");
+
+                var mfgPlan = plan.Components.First(c => c.ComponentKey == ComponentKeys.MfgUnlocker);
+                var manualMfgConflict = mfgPlan.Conflicts.First(c => c.Path.EndsWith("MFGUnlocker.asi", StringComparison.OrdinalIgnoreCase));
+                Assert(manualMfgConflict.Optional, "manual mfg conflict is optional");
+                Assert(!manualMfgConflict.CheckedByDefault, "manual mfg conflict unticked by default");
+                var fmPlan = plan.Components.First(c => c.ComponentKey == ComponentKeys.DlssgToXefg);
+                var manualProviderConflict = fmPlan.Conflicts.First(c => c.Kind == "manual-provider");
+                Assert(manualProviderConflict.Optional, "manual provider conflict is optional");
+                Assert(!manualProviderConflict.CheckedByDefault, "manual provider conflict unticked by default");
+
+                // Approve nothing (simulating all optional boxes unticked): both manual items must be preserved.
+                var progress = new List<InstallProgress>();
+                var outcome = installer.ExecuteAsync(plan, new List<string>(), new SyncProgress<InstallProgress>(progress.Add), CancellationToken.None).GetAwaiter().GetResult();
+                Assert(outcome.AllSuccess, "keep install succeeded: " + string.Join("; ", outcome.Results.Select(r => r.ComponentKey + "=" + r.MessageKey + " " + r.Detail).ToArray()));
+                Assert(File.Exists(Path.Combine(pluginDir, "MFGUnlocker-v1.8.2.asi")), "new mfg installed");
+                Assert(File.Exists(Path.Combine(pluginDir, "MFGUnlocker.asi")), "manual mfg kept");
+                Assert(File.Exists(manualProviderDll), "manual provider kept");
+                Assert(File.Exists(Path.Combine(customDir, "dlssg-to-xefg-31-by-FakeMichau", "dlssg", ComponentNaming.ProviderDllFileName)), "new provider installed");
             }
         }
 

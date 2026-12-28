@@ -268,7 +268,8 @@ namespace MFG.AutoUpgrade.Core
                     ComponentKey = comp.ComponentKey,
                     Path = file,
                     IsDirectory = false,
-                    Optional = false,
+                    Optional = !versioned,
+                    CheckedByDefault = false,
                     Kind = versioned ? "old-asi" : "old-asi-manual",
                     ExistingVersion = versioned ? oldTag : "",
                     ExistingManual = !versioned,
@@ -334,7 +335,7 @@ namespace MFG.AutoUpgrade.Core
                         Path = dir,
                         IsDirectory = true,
                         Optional = true,
-                        CheckedByDefault = true,
+                        CheckedByDefault = false,
                         Kind = "manual-provider",
                         ExistingManual = true,
                         NewVersion = comp.Tag
@@ -482,8 +483,11 @@ namespace MFG.AutoUpgrade.Core
             if (!FileSystemUtil.IsSafeFileName(finalName)) throw new InvalidDataException("Unsafe target file name");
             foreach (var c in comp.Conflicts)
             {
+                // Optional conflicts (unknown-version MFGUnlocker plugins) are kept when the user unticks them.
+                if (c.Optional) continue;
                 if (!approved.Contains(c.Path)) throw new InvalidOperationException("Conflicts were not confirmed: " + c.Path);
             }
+
             await DownloadAndReportAsync(def, comp, progress, ct).ConfigureAwait(false);
             ReportStage(progress, "extract", comp);
 
@@ -503,17 +507,14 @@ namespace MFG.AutoUpgrade.Core
                 destTemp = Path.Combine(pluginDir, "." + finalName + ".stage-" + Guid.NewGuid().ToString("N"));
                 File.Copy(extracted, destTemp, true);
 
-                // Remove all MFGUnlocker*.asi files so OptiScaler only ever sees one instance.
-                var existing = new List<string>();
-                foreach (var file in FileSystemUtil.SafeEnumerateFiles(pluginDir, "*.asi"))
-                {
-                    if (ComponentNaming.IsMfgAsiFileName(Path.GetFileName(file))) existing.Add(file);
-                }
+                // Remove only the conflicting MFGUnlocker*.asi files that were confirmed; unticked optional ones are kept.
                 ct.ThrowIfCancellationRequested();
-                foreach (var file in existing)
+                foreach (var c in comp.Conflicts)
                 {
-                    if (File.Exists(file)) File.Delete(file);
+                    if (c.Optional && !approved.Contains(c.Path)) continue;
+                    if (File.Exists(c.Path)) File.Delete(c.Path);
                 }
+                if (File.Exists(comp.TargetPath)) File.Delete(comp.TargetPath);
                 File.Move(destTemp, comp.TargetPath);
                 destTemp = null;
                 RecordComponent(plan.Target, ComponentKeys.MfgUnlocker, new ComponentRecord
