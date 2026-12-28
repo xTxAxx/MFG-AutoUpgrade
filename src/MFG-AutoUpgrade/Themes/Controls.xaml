@@ -656,7 +656,7 @@
   </Style>
 
   <!-- ===== Hyperlinks ===== -->
-  <!-- LinkButton: looks like inline text; hover shows a subtle overlay without changing the text color. -->
+  <!-- LinkButton: looks like inline text; hover shows a translucent pink background without changing the text color. -->
   <Style x:Key="LinkButton" TargetType="Button" BasedOn="{StaticResource SubtleButton}">
     <Setter Property="Height" Value="Auto"/>
     <Setter Property="MinHeight" Value="0"/>
@@ -665,6 +665,32 @@
     <Setter Property="HorizontalAlignment" Value="Left"/>
     <Setter Property="HorizontalContentAlignment" Value="Left"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid x:Name="Body" Background="Transparent" SnapsToDevicePixels="True">
+            <Border x:Name="Hover" Background="{DynamicResource ThemeAccentText}" CornerRadius="4" Opacity="0" IsHitTestVisible="False"/>
+            <Border x:Name="Press" Background="{DynamicResource ThemeAccent}" CornerRadius="4" Opacity="0" IsHitTestVisible="False"/>
+            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True">
+              <ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></ContentPresenter.Resources>
+            </ContentPresenter>
+            <Border x:Name="KeyboardRing" Margin="-3" CornerRadius="6" BorderThickness="2" BorderBrush="{DynamicResource ThemeInk}" Visibility="Collapsed" IsHitTestVisible="False"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="local:UiAttach.KeyboardFocusVisible" Value="True"><Setter TargetName="KeyboardRing" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.16" Duration="0:0:0.12"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Press" Property="Opacity" Value="0.2"/>
+              <Setter TargetName="Body" Property="Opacity" Value="0.85"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value="0.5"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
   </Style>
   <!-- StandaloneLink: standard link look for lists such as the settings dialog. -->
   <Style x:Key="StandaloneLink" TargetType="Hyperlink">

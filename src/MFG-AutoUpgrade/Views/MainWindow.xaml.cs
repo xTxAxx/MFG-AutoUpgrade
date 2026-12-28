@@ -202,7 +202,6 @@ namespace MFG.AutoUpgrade.UI
             if (_busy || _releasesLoading) return;
             Status(T("status.refreshing"));
             await LoadReleasesAsync();
-            _ = CheckAppUpdateAsync();
             Status(T("status.refreshed"));
         }
 
@@ -258,6 +257,16 @@ namespace MFG.AutoUpgrade.UI
             ExternalLinks.OpenUrl(url);
         }
 
+        async void OnCheckUpdateClick(object sender, RoutedEventArgs e)
+        {
+            if (_appUpdateCts != null)
+            {
+                Status(T("update.check.busy"));
+                return;
+            }
+            await CheckAppUpdateAsync(true);
+        }
+
         void UpdateThemeButtonTooltip()
         {
             if (ThemeButton == null) return;
@@ -281,6 +290,11 @@ namespace MFG.AutoUpgrade.UI
         void OnRedOtterRepoClick(object sender, RoutedEventArgs e)
         {
             ExternalLinks.OpenUrl(ExternalLinks.RedOtterUrl);
+        }
+
+        void OpenRedOtterFolder()
+        {
+            ExternalLinks.OpenFolder((_svc.Settings.RedOtterDir ?? "").Trim());
         }
 
         async void OnSelectRedOtterClick(object sender, RoutedEventArgs e)
@@ -537,11 +551,16 @@ namespace MFG.AutoUpgrade.UI
             return new Version(v.Major, v.Minor, v.Build > 0 ? v.Build : 0);
         }
 
-        async Task CheckAppUpdateAsync()
+        async Task CheckAppUpdateAsync(bool manual = false)
         {
-            if (_appUpdateCts != null) return;
+            if (_appUpdateCts != null)
+            {
+                if (manual) Status(T("update.check.busy"));
+                return;
+            }
             var cts = new CancellationTokenSource();
             _appUpdateCts = cts;
+            if (manual) Status(T("update.check.checking"));
             try
             {
                 var releases = await _svc.Http.FetchReleasesAsync("xTxAxx", "MFG-AutoUpgrade", cts.Token);
@@ -563,13 +582,28 @@ namespace MFG.AutoUpgrade.UI
                 if (best != null && best.CompareTo(current) > 0)
                 {
                     _newerAppRelease = newest;
-                    if (!_closing) UpdateNewerReleaseButton();
+                    if (!_closing)
+                    {
+                        UpdateNewerReleaseButton();
+                        if (manual) Status(T("update.check.found", newest.Tag));
+                    }
+                }
+                else
+                {
+                    _newerAppRelease = null;
+                    if (!_closing)
+                    {
+                        UpdateNewerReleaseButton();
+                        if (manual) Status(T("update.check.upToDate"));
+                    }
                 }
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 _svc.Log.Warn("App update check failed: " + ex.Message);
+                if (manual && !_closing)
+                    Dialogs.ShowMessage(this, T("update.check.title"), DescribeException(ex), true);
             }
             finally
             {
@@ -720,7 +754,9 @@ namespace MFG.AutoUpgrade.UI
         void UpdateRedOtterCard()
         {
             var validation = _redOtterValidation ?? RedOtterValidator.Validate(_svc.Settings.RedOtterDir);
-            RedOtterPathText.Text = string.IsNullOrWhiteSpace(_svc.Settings.RedOtterDir) ? T("redotter.none") : _svc.Settings.RedOtterDir;
+            var dir = (_svc.Settings.RedOtterDir ?? "").Trim();
+            RedOtterPathText.Text = string.IsNullOrEmpty(dir) ? T("redotter.none") : dir;
+            if (RedOtterRepoLink != null) RedOtterRepoLink.ToolTip = ExternalLinks.RedOtterUrl;
             if (validation.Valid)
             {
                 RedOtterStatusText.Text = T("redotter.valid");
@@ -835,13 +871,10 @@ namespace MFG.AutoUpgrade.UI
         void RenderRedOtterDetails()
         {
             var header = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
-            var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
-            titleRow.Children.Add(LinkButton(T("redotter.brand"), 20, delegate { ExternalLinks.OpenUrl(ExternalLinks.RedOtterUrl); }));
-            var titleSuffix = Lbl(T("redotter.titleSuffix"), "PageTitleText");
-            titleSuffix.VerticalAlignment = VerticalAlignment.Center;
-            titleSuffix.Margin = new Thickness(6, 0, 0, 0);
-            titleRow.Children.Add(titleSuffix);
-            header.Children.Add(titleRow);
+            var roDir = (_svc.Settings.RedOtterDir ?? "").Trim();
+            var titleLink = LinkButton(T("redotter.brand") + " " + T("redotter.titleSuffix"), 20, delegate { OpenRedOtterFolder(); });
+            if (!string.IsNullOrEmpty(roDir)) titleLink.ToolTip = roDir;
+            header.Children.Add(titleLink);
             header.Children.Add(Lbl(T("details.redotter.subtitle"), "CaptionText", new Thickness(0, 4, 0, 0)));
             DetailsPanel.Children.Add(header);
 
@@ -1206,8 +1239,10 @@ namespace MFG.AutoUpgrade.UI
             _companionCheck.IsChecked = IsInstalledRecognized(scan, ComponentKeys.OptiCompanion);
             var companionRow = new StackPanel { Orientation = Orientation.Horizontal };
             companionRow.Children.Add(_companionCheck);
-            var companionName = LinkButton(T("component." + ComponentKeys.OptiCompanion), 13, delegate { ExternalLinks.OpenUrl(ExternalLinks.ComponentUrl(ComponentCatalog.OptiCompanion)); }, new Thickness(4, 1, 4, 1), new Thickness(-4, 0, 0, 0));
+            var companionNameUrl = ExternalLinks.ComponentUrl(ComponentCatalog.OptiCompanion);
+            var companionName = LinkButton(T("component." + ComponentKeys.OptiCompanion), 13, delegate { ExternalLinks.OpenUrl(companionNameUrl); }, new Thickness(4, 1, 4, 1), new Thickness(-4, 0, 0, 0));
             companionName.VerticalAlignment = VerticalAlignment.Center;
+            companionName.ToolTip = companionNameUrl;
             companionRow.Children.Add(companionName);
             var companionTag = Lbl("  ·  " + T("install.companion.optionalTag"), "RowTitleText");
             companionTag.VerticalAlignment = VerticalAlignment.Center;
@@ -1247,10 +1282,9 @@ namespace MFG.AutoUpgrade.UI
             UiAttach.SetIcon(_installButton, UiAttach.DownloadGlyph);
             _installButton.Click += OnInstallClick;
             buttonRow.Children.Add(_installButton);
-            _restoreButton = new Button { Content = T("restore.button"), IsEnabled = !_busy, Margin = new Thickness(8, 0, 0, 0) };
+            _restoreButton = new Button { Content = T("restore.button"), IsEnabled = !_busy, Height = 36, MinWidth = 150, Margin = new Thickness(8, 0, 0, 0) };
             var restoreStyle = Application.Current.TryFindResource("GhostButton") as Style;
             if (restoreStyle != null) _restoreButton.Style = restoreStyle;
-            _restoreButton.Foreground = Theme.Brush("ThemeDanger");
             UiAttach.SetIcon(_restoreButton, UiAttach.RestoreGlyphSmall);
             _restoreButton.Click += OnRestoreClick;
             buttonRow.Children.Add(_restoreButton);
@@ -1447,8 +1481,10 @@ namespace MFG.AutoUpgrade.UI
             var key = target.Key + "|" + def.Key;
             check.IsChecked = IsInstalledRecognized(scan, def.Key);
             nameRow.Children.Add(check);
-            var nameLink = LinkButton(T("component." + def.Key), 13, delegate { ExternalLinks.OpenUrl(ExternalLinks.ComponentUrl(def)); }, new Thickness(4, 1, 4, 1), new Thickness(-4, 0, 0, 0));
+            var nameUrl = ExternalLinks.ComponentUrl(def);
+            var nameLink = LinkButton(T("component." + def.Key), 13, delegate { ExternalLinks.OpenUrl(nameUrl); }, new Thickness(4, 1, 4, 1), new Thickness(-4, 0, 0, 0));
             nameLink.VerticalAlignment = VerticalAlignment.Center;
+            nameLink.ToolTip = nameUrl;
             nameRow.Children.Add(nameLink);
             var updateHint = CreateUpdateHint();
             nameRow.Children.Add(updateHint);

@@ -49,6 +49,8 @@
                 Height="28" MinHeight="0" Padding="8,0" Margin="0,0,2,0" Visibility="Collapsed"
                 WindowChrome.IsHitTestVisibleInChrome="True" Click="OnUpdateAppClick"
                 ui:UiAttach.Icon="{x:Static ui:UiAttach.AppUpdateGlyph}"/>
+        <Button x:Name="CheckUpdateButton" Style="{StaticResource IconButton}" WindowChrome.IsHitTestVisibleInChrome="True"
+                Click="OnCheckUpdateClick" ToolTip="{Binding [update.check.tooltip]}" ui:UiAttach.Icon="{x:Static ui:UiAttach.RefreshGlyph}"/>
         <Button x:Name="ThemeButton" Style="{StaticResource IconButton}" WindowChrome.IsHitTestVisibleInChrome="True"
                 Click="OnThemeClick" ui:UiAttach.Icon="{x:Static ui:UiAttach.ThemeGlyph}"/>
         <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" WindowChrome.IsHitTestVisibleInChrome="True"
@@ -76,7 +78,7 @@
                 Cursor="Hand" MouseLeftButtonDown="OnRedOtterCardClick">
           <StackPanel>
             <StackPanel Orientation="Horizontal">
-              <Button Style="{StaticResource LinkButton}" FontSize="14" Content="{Binding [redotter.brand]}" Click="OnRedOtterRepoClick" VerticalAlignment="Center"/>
+              <Button x:Name="RedOtterRepoLink" Style="{StaticResource LinkButton}" FontSize="14" Content="{Binding [redotter.brand]}" Click="OnRedOtterRepoClick" VerticalAlignment="Center"/>
               <TextBlock Text="{Binding [redotter.titleSuffix]}" Style="{StaticResource SectionTitleText}" Margin="6,0,0,0"/>
             </StackPanel>
             <TextBlock x:Name="RedOtterPathText" Style="{StaticResource MonoText}" Margin="0,5,0,0"/>
