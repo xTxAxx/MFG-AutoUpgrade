@@ -24,7 +24,7 @@
 | 工作流 | 文件 | 做什么 |
 | --- | --- | --- |
 | build | `.github/workflows/build.yml` | `test` job：`dotnet run --project tests\MFG-AutoUpgrade.Tests\MFG-AutoUpgrade.Tests.csproj -c Release`；`build` job：`msbuild src\MFG-AutoUpgrade\MFG-AutoUpgrade.csproj /restore /p:Configuration=Release`，上传 artifact `MFG-AutoUpgrade`（单个 `MFG-AutoUpgrade.exe`，要求 `bin\Release` 下无 `.exe.config` / `.pdb`）。 |
-| release | `.github/workflows/release.yml` | 输入 `version`（`1.2.3` 或 `v1.2.3`）与 `prerelease`；校验 semver 且 tag `v<version>` 不存在；以 `/p:Version=...` 等覆盖版本构建；生成 GitHub Release 并上传 `MFG-AutoUpgrade-<version>.exe`。 |
+| release | `.github/workflows/release.yml` | 输入 `version`（`1.2.3` 或 `v1.2.3`）与 `prerelease`；校验 semver 且 tag `v<version>` 不存在；以 `/p:Version=...` 等覆盖版本构建；生成 GitHub Release 并上传 `MFG-AutoUpgrade-v<version>.zip`（压缩包内为 `MFG-AutoUpgrade/MFG-AutoUpgrade.exe`）。 |
 
 项目文件要点：
 

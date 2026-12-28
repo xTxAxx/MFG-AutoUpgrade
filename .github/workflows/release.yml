@@ -69,26 +69,35 @@ jobs:
           /p:FileVersion=${{ steps.version.outputs.version }}.0
           /p:AssemblyVersion=${{ steps.version.outputs.version }}.0
 
-      - name: Collect single-file artifact
+      - name: Package release zip
         shell: pwsh
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          $name = "MFG-AutoUpgrade-$env:VERSION.exe"
           $exe = "src\MFG-AutoUpgrade\bin\Release\MFG-AutoUpgrade.exe"
           if (-not (Test-Path $exe)) { throw "Expected output not found: $exe" }
           $extra = Get-ChildItem "src\MFG-AutoUpgrade\bin\Release" -File | Where-Object { $_.Name -in @("MFG-AutoUpgrade.exe.config", "MFG-AutoUpgrade.pdb") }
           if ($extra) { Write-Host "Unexpected companion files:" $extra.Name }
-          New-Item -ItemType Directory -Force -Path artifact | Out-Null
-          Copy-Item $exe "artifact\$name"
-          $info = (Get-Item "artifact\$name").VersionInfo
+          if (Test-Path artifact) { Remove-Item artifact -Recurse -Force }
+          $stage = "artifact\MFG-AutoUpgrade"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $exe (Join-Path $stage "MFG-AutoUpgrade.exe")
+          $zip = "artifact\MFG-AutoUpgrade-v$env:VERSION.zip"
+          Compress-Archive -Path $stage -DestinationPath $zip
+          $info = (Get-Item (Join-Path $stage "MFG-AutoUpgrade.exe")).VersionInfo
           Write-Host "FileVersion=$($info.FileVersion) ProductVersion=$($info.ProductVersion)"
+          $check = "artifact\zipcheck"
+          Expand-Archive -Path $zip -DestinationPath $check -Force
+          $expected = Join-Path $check "MFG-AutoUpgrade\MFG-AutoUpgrade.exe"
+          if (-not (Test-Path $expected)) { throw "Unexpected archive layout in $zip" }
+          Get-ChildItem $check -Recurse -File | ForEach-Object { Write-Host "Archive entry: $($_.FullName.Substring((Resolve-Path $check).Path.Length + 1))" }
+          Remove-Item $check -Recurse -Force
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MFG-AutoUpgrade-${{ steps.version.outputs.version }}
-          path: artifact/MFG-AutoUpgrade-${{ steps.version.outputs.version }}.exe
+          name: MFG-AutoUpgrade-v${{ steps.version.outputs.version }}
+          path: artifact/MFG-AutoUpgrade-v${{ steps.version.outputs.version }}.zip
           if-no-files-found: error
 
       - name: Create GitHub release
@@ -101,7 +110,7 @@ jobs:
           TARGET_SHA: ${{ github.sha }}
         run: |
           $ghArgs = @(
-            "release", "create", $env:TAG, "artifact/MFG-AutoUpgrade-$env:VERSION.exe",
+            "release", "create", $env:TAG, "artifact/MFG-AutoUpgrade-v$env:VERSION.zip",
             "--title", "MFG AutoUpgrade $env:VERSION",
             "--generate-notes",
             "--target", $env:TARGET_SHA

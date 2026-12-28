@@ -37,7 +37,7 @@ MFG AutoUpgrade 是一个 Windows 小工具，用来给 **RedOtter 目录本身*
 
 ## 使用教程
 
-1. **下载运行**：从 Releases 页面下载 `MFG-AutoUpgrade.exe`，放到任意文件夹，双击即可运行，无需安装。
+1. **下载运行**：从 Releases 页面下载 `MFG-AutoUpgrade-v<版本号>.zip`，解压出 `MFG-AutoUpgrade` 文件夹（里面是 `MFG-AutoUpgrade.exe`），放到任意位置，双击即可运行，无需安装。升级时直接解压覆盖旧文件夹即可，数据目录（`data`）会保留。
 2. **选择 RedOtter**：第一次打开时点击"选择 RedOtter.exe"，选中 RedOtter 解压包根目录里的 `RedOtter.exe`。左侧卡片显示"目录有效"后即可进入下一步。
 3. **选择要操作的对象**：
    - 点击左侧的 **RedOtter 卡片**：操作 RedOtter 目录本身。装到这里的插件，之后用 RedOtter 安装或更新游戏时会自动带进游戏。
