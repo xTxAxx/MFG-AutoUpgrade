@@ -48,6 +48,8 @@ namespace MFG.AutoUpgrade.UI
         CheckBox _mfgCheck, _fmCheck, _xefgCheck, _companionCheck;
         ComboBox _mfgCombo, _fmCombo, _xefgCombo, _companionCombo;
         TextBlock _mfgPreview, _fmPreview, _xefgPreview, _companionPreview;
+        Button _mfgUpdateHint, _fmUpdateHint, _xefgUpdateHint, _companionUpdateHint;
+        Button _upgradeAllButton;
         Button _installButton, _cancelInstallButton, _restoreButton;
         ProgressBar _progressBar;
         TextBlock _progressText;
@@ -700,6 +702,8 @@ namespace MFG.AutoUpgrade.UI
             _mfgCheck = _fmCheck = _xefgCheck = _companionCheck = null;
             _mfgCombo = _fmCombo = _xefgCombo = _companionCombo = null;
             _mfgPreview = _fmPreview = _xefgPreview = _companionPreview = null;
+            _mfgUpdateHint = _fmUpdateHint = _xefgUpdateHint = _companionUpdateHint = null;
+            _upgradeAllButton = null;
             _installButton = _cancelInstallButton = _restoreButton = null;
             _progressBar = null;
             _progressText = null;
@@ -987,6 +991,22 @@ namespace MFG.AutoUpgrade.UI
             releasesRefreshButton.Click += OnReleasesRefreshClick;
             DockPanel.SetDock(releasesRefreshButton, Dock.Right);
             headerRow.Children.Add(releasesRefreshButton);
+            _upgradeAllButton = new Button
+            {
+                Content = T("upgrade.button"),
+                ToolTip = T("upgrade.tooltip"),
+                Height = 24,
+                MinHeight = 0,
+                Padding = new Thickness(10, 0, 10, 0),
+                FontSize = 11.5,
+                Margin = new Thickness(0, 0, 4, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var upgradeStyle = Application.Current.TryFindResource("GhostButton") as Style;
+            if (upgradeStyle != null) _upgradeAllButton.Style = upgradeStyle;
+            _upgradeAllButton.Click += OnUpgradeAllClick;
+            DockPanel.SetDock(_upgradeAllButton, Dock.Right);
+            headerRow.Children.Add(_upgradeAllButton);
             var headingBlock = Lbl(T("install.heading"), "RowTitleText");
             headingBlock.VerticalAlignment = VerticalAlignment.Center;
             headerRow.Children.Add(headingBlock);
@@ -1074,10 +1094,20 @@ namespace MFG.AutoUpgrade.UI
             var companionTag = Lbl("  ·  " + T("install.companion.optionalTag"), "RowTitleText");
             companionTag.VerticalAlignment = VerticalAlignment.Center;
             companionRow.Children.Add(companionTag);
+            _companionUpdateHint = CreateUpdateHint();
+            companionRow.Children.Add(_companionUpdateHint);
             companionStack.Children.Add(companionRow);
             _companionCombo = new ComboBox { Margin = new Thickness(0, 8, 0, 0), Height = 32 };
             FillReleaseCombo(_companionCombo, ComponentKeys.OptiCompanion, targetKey, null);
             companionStack.Children.Add(_companionCombo);
+            _companionUpdateHint.Click += delegate
+            {
+                var latest = LatestReleaseFor(ComponentKeys.OptiCompanion);
+                if (latest == null || _companionCombo.Items.Count == 0) return;
+                var selected = SelectedReleaseInfo(_companionCombo);
+                if (selected != null && string.Equals(selected.Tag, latest.Tag, StringComparison.OrdinalIgnoreCase)) return;
+                _companionCombo.SelectedIndex = 0;
+            };
             _companionPreview = Lbl("", "CaptionText", new Thickness(0, 6, 0, 0));
             companionStack.Children.Add(_companionPreview);
             var backupNote = Lbl(T("install.companion.backupNote"), "FaintText", new Thickness(0, 4, 0, 0));
@@ -1148,6 +1178,111 @@ namespace MFG.AutoUpgrade.UI
             return string.Join(", ", parts.ToArray());
         }
 
+        Button CreateUpdateHint()
+        {
+            var button = new Button
+            {
+                Content = "",
+                FontSize = 11.5,
+                Margin = new Thickness(10, 0, 0, 0),
+                Padding = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed,
+                Focusable = false
+            };
+            var linkStyle = Application.Current.TryFindResource("LinkButton") as Style;
+            if (linkStyle != null) button.Style = linkStyle;
+            button.FontWeight = FontWeights.Normal;
+            button.SetResourceReference(Control.ForegroundProperty, "ThemeAccentText");
+            return button;
+        }
+
+        Button UpdateHintFor(string componentKey)
+        {
+            switch (componentKey)
+            {
+                case ComponentKeys.MfgUnlocker: return _mfgUpdateHint;
+                case ComponentKeys.DlssgToXefg: return _fmUpdateHint;
+                case ComponentKeys.XefgAco: return _xefgUpdateHint;
+            }
+            return null;
+        }
+
+        ReleaseInfo LatestReleaseFor(string componentKey)
+        {
+            List<ReleaseInfo> list;
+            if (!_releases.TryGetValue(componentKey, out list)) return null;
+            var filtered = ComponentCatalog.FilterReleases(componentKey, list);
+            return filtered.Count > 0 ? filtered[0] : null;
+        }
+
+        List<string> InstalledTagsFor(TargetScan scan, string componentKey)
+        {
+            var tags = new List<string>();
+            if (scan == null) return tags;
+            if (componentKey == ComponentKeys.MfgUnlocker)
+            {
+                if (scan.MfgInstallations.Count != 1) return tags;
+                var mfg = scan.MfgInstallations[0];
+                if (mfg.Versioned && !string.IsNullOrEmpty(mfg.Tag)) tags.Add(mfg.Tag);
+                return tags;
+            }
+            if (componentKey == ComponentKeys.OptiCompanion)
+            {
+                if (scan.Binary != null && scan.Binary.Kind == "companion" && !string.IsNullOrEmpty(scan.Binary.CompanionTag)) tags.Add(scan.Binary.CompanionTag);
+                return tags;
+            }
+            foreach (var p in scan.ProvidersOf(componentKey))
+            {
+                if (!string.IsNullOrEmpty(p.Tag)) tags.Add(p.Tag);
+            }
+            return tags;
+        }
+
+        void UpdateUpdateHint(Button hint, string componentKey, ComboBox combo)
+        {
+            if (hint == null) return;
+            var latest = LatestReleaseFor(componentKey);
+            var tags = InstalledTagsFor(_currentScan, componentKey);
+            bool show = false;
+            bool clickable = false;
+            string text = "";
+            if (latest != null && tags.Count > 0)
+            {
+                List<ReleaseInfo> list;
+                if (_releases.TryGetValue(componentKey, out list))
+                {
+                    var filtered = ComponentCatalog.FilterReleases(componentKey, list);
+                    bool hasKnown = false;
+                    bool needsUpdate = false;
+                    foreach (var tag in tags)
+                    {
+                        bool known = false;
+                        foreach (var rel in filtered)
+                        {
+                            if (string.Equals(rel.Tag, tag, StringComparison.OrdinalIgnoreCase)) { known = true; break; }
+                        }
+                        if (!known) continue;
+                        hasKnown = true;
+                        if (!string.Equals(tag, latest.Tag, StringComparison.OrdinalIgnoreCase)) needsUpdate = true;
+                    }
+                    if (hasKnown && needsUpdate)
+                    {
+                        var selected = SelectedReleaseInfo(combo);
+                        bool selectedLatest = selected != null && string.Equals(selected.Tag, latest.Tag, StringComparison.OrdinalIgnoreCase);
+                        show = true;
+                        clickable = !selectedLatest;
+                        text = selectedLatest ? T("update.readyHint") : T("update.availableHint", latest.Tag);
+                    }
+                }
+            }
+            hint.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (!show) return;
+            hint.Content = text;
+            hint.Cursor = clickable ? Cursors.Hand : Cursors.Arrow;
+            hint.Focusable = clickable;
+        }
+
         StackPanel BuildPluginRow(InstallTarget target, TargetScan scan, ComponentDefinition def, string installedHint)
         {
             var row = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
@@ -1171,6 +1306,8 @@ namespace MFG.AutoUpgrade.UI
             var nameLink = LinkButton(T("component." + def.Key), 13, delegate { ExternalLinks.OpenUrl(ExternalLinks.ComponentUrl(def)); }, new Thickness(4, 1, 4, 1), new Thickness(-4, 0, 0, 0));
             nameLink.VerticalAlignment = VerticalAlignment.Center;
             nameRow.Children.Add(nameLink);
+            var updateHint = CreateUpdateHint();
+            nameRow.Children.Add(updateHint);
             top.Children.Add(nameRow);
             row.Children.Add(top);
 
@@ -1181,14 +1318,23 @@ namespace MFG.AutoUpgrade.UI
             var preview = Lbl("", "CaptionText", new Thickness(0, 4, 0, 0));
             row.Children.Add(preview);
 
+            updateHint.Click += delegate
+            {
+                var latest = LatestReleaseFor(def.Key);
+                if (latest == null || combo.Items.Count == 0) return;
+                var selected = SelectedReleaseInfo(combo);
+                if (selected != null && string.Equals(selected.Tag, latest.Tag, StringComparison.OrdinalIgnoreCase)) return;
+                combo.SelectedIndex = 0;
+            };
+
             switch (def.Key)
             {
                 case ComponentKeys.MfgUnlocker:
-                    _mfgCheck = check; _mfgCombo = combo; _mfgPreview = preview; break;
+                    _mfgCheck = check; _mfgCombo = combo; _mfgPreview = preview; _mfgUpdateHint = updateHint; break;
                 case ComponentKeys.DlssgToXefg:
-                    _fmCheck = check; _fmCombo = combo; _fmPreview = preview; break;
+                    _fmCheck = check; _fmCombo = combo; _fmPreview = preview; _fmUpdateHint = updateHint; break;
                 case ComponentKeys.XefgAco:
-                    _xefgCheck = check; _xefgCombo = combo; _xefgPreview = preview; break;
+                    _xefgCheck = check; _xefgCombo = combo; _xefgPreview = preview; _xefgUpdateHint = updateHint; break;
             }
 
             check.Checked += delegate { _pluginEnabled[key] = true; UpdateInstallState(); };
@@ -1214,6 +1360,7 @@ namespace MFG.AutoUpgrade.UI
 
         void UpdatePluginPreview(TextBlock preview, string componentKey, ComboBox combo, InstallTarget target)
         {
+            UpdateUpdateHint(UpdateHintFor(componentKey), componentKey, combo);
             var rel = SelectedReleaseInfo(combo);
             if (rel == null)
             {
@@ -1250,6 +1397,7 @@ namespace MFG.AutoUpgrade.UI
         void UpdateCompanionPreview(InstallTarget target, TargetScan scan)
         {
             if (_companionPreview == null) return;
+            UpdateUpdateHint(_companionUpdateHint, ComponentKeys.OptiCompanion, _companionCombo);
             var rel = SelectedReleaseInfo(_companionCombo);
             if (string.IsNullOrEmpty(target.OptiBinaryPath))
             {
@@ -1307,6 +1455,7 @@ namespace MFG.AutoUpgrade.UI
             if (_busy)
             {
                 _installButton.IsEnabled = false;
+                if (_upgradeAllButton != null) _upgradeAllButton.IsEnabled = false;
                 return;
             }
             bool ok = _currentTarget != null;
@@ -1324,6 +1473,7 @@ namespace MFG.AutoUpgrade.UI
                 if (enabledCount == 0) ok = false;
             }
             _installButton.IsEnabled = ok;
+            if (_upgradeAllButton != null) _upgradeAllButton.IsEnabled = true;
             if (_restoreButton != null) _restoreButton.IsEnabled = !_busy;
         }
 
@@ -1381,6 +1531,16 @@ namespace MFG.AutoUpgrade.UI
         }
 
         // ------------------------------------------------------------------ install flow
+
+        void OnUpgradeAllClick(object sender, RoutedEventArgs e)
+        {
+            if (_busy) return;
+            if (_mfgCombo != null && _mfgCombo.Items.Count > 0) _mfgCombo.SelectedIndex = 0;
+            if (_fmCombo != null && _fmCombo.Items.Count > 0) _fmCombo.SelectedIndex = 0;
+            if (_xefgCombo != null && _xefgCombo.Items.Count > 0) _xefgCombo.SelectedIndex = 0;
+            if (_companionCombo != null && _companionCombo.Items.Count > 0) _companionCombo.SelectedIndex = 0;
+            OnInstallClick(_upgradeAllButton, null);
+        }
 
         async void OnInstallClick(object sender, RoutedEventArgs e)
         {
@@ -1576,6 +1736,7 @@ namespace MFG.AutoUpgrade.UI
         void SetBusyVisual(bool busy)
         {
             if (_installButton != null) _installButton.IsEnabled = false;
+            if (_upgradeAllButton != null) _upgradeAllButton.IsEnabled = !busy;
             if (_cancelInstallButton != null) _cancelInstallButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             if (_progressPanel != null) _progressPanel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             if (_progressBar != null) { _progressBar.IsIndeterminate = false; _progressBar.Value = 0; }
