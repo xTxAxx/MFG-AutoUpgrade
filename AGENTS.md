@@ -198,7 +198,7 @@ tests/MFG-AutoUpgrade.Tests/Program.cs    15 个沙盒/集成测试
 | 改界面 | `Views/MainWindow.xaml(.cs)`、`Views/Dialogs.cs`、`Themes/Controls.xaml`、`Themes/Theme.cs`；注意 WPF 绑定默认双向的历史坑（见 git log：`sidebar Run binding OneWay`），文本绑定显式 `Mode=OneWay` |
 | 改设置或状态字段 | `SettingsStore`（`Normalize*`/Load/Save 同步）、`StateStore`（Load/Save 同步，保持 schema 兼容：缺失字段取默认、未知字段忽略）、`AppServices`、`SettingsDialog` |
 | 改翻译 | 只动 `i18n/*.json`，两份同步 |
-| 升级版本号发版 | 不改仓库文件，由用户触发 `release` 工作流并输入版本号；`csproj` 里默认 `1.0.3` 仅作为本地/构建默认值 |
+| 升级版本号发版 | 不改仓库文件，由用户触发 `release` 工作流并输入版本号；`csproj` 里默认 `1.0.4` 仅作为本地/构建默认值 |
 
 ## 10. 已知坑与细则
 
