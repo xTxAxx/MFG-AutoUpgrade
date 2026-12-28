@@ -1237,18 +1237,21 @@ namespace MFG.AutoUpgrade.UI
             _companionCheck = new CheckBox { Style = Application.Current.TryFindResource("ToggleSwitch") as Style, FontWeight = FontWeights.SemiBold };
             var targetKey = target.Key;
             _companionCheck.IsChecked = IsInstalledRecognized(scan, ComponentKeys.OptiCompanion);
-            var companionRow = new StackPanel { Orientation = Orientation.Horizontal };
-            companionRow.Children.Add(_companionCheck);
+            var companionRow = new DockPanel();
+            _companionUpdateHint = CreateUpdateHint();
+            DockPanel.SetDock(_companionUpdateHint, Dock.Right);
+            companionRow.Children.Add(_companionUpdateHint);
+            var companionLeft = new StackPanel { Orientation = Orientation.Horizontal };
+            companionLeft.Children.Add(_companionCheck);
             var companionNameUrl = ExternalLinks.ComponentUrl(ComponentCatalog.OptiCompanion);
             var companionName = LinkButton(T("component." + ComponentKeys.OptiCompanion), 13, delegate { ExternalLinks.OpenUrl(companionNameUrl); }, new Thickness(4, 1, 4, 1), new Thickness(-4, 0, 0, 0));
             companionName.VerticalAlignment = VerticalAlignment.Center;
             companionName.ToolTip = companionNameUrl;
-            companionRow.Children.Add(companionName);
+            companionLeft.Children.Add(companionName);
             var companionTag = Lbl("  ·  " + T("install.companion.optionalTag"), "RowTitleText");
             companionTag.VerticalAlignment = VerticalAlignment.Center;
-            companionRow.Children.Add(companionTag);
-            _companionUpdateHint = CreateUpdateHint();
-            companionRow.Children.Add(_companionUpdateHint);
+            companionLeft.Children.Add(companionTag);
+            companionRow.Children.Add(companionLeft);
             companionStack.Children.Add(companionRow);
             _companionCombo = new ComboBox { Margin = new Thickness(0, 8, 0, 0), Height = 32 };
             ComboWheel.Disable(_companionCombo);
@@ -1342,7 +1345,7 @@ namespace MFG.AutoUpgrade.UI
             {
                 Content = "",
                 FontSize = 11.5,
-                Margin = new Thickness(10, 0, 0, 0),
+                Margin = new Thickness(8, 0, 0, 0),
                 Padding = new Thickness(0),
                 VerticalAlignment = VerticalAlignment.Center,
                 Visibility = Visibility.Collapsed,
@@ -1425,8 +1428,6 @@ namespace MFG.AutoUpgrade.UI
             var latest = LatestReleaseFor(componentKey);
             var tags = InstalledTagsFor(_currentScan, componentKey);
             bool show = false;
-            bool clickable = false;
-            string text = "";
             if (latest != null && tags.Count > 0)
             {
                 List<ReleaseInfo> list;
@@ -1446,31 +1447,30 @@ namespace MFG.AutoUpgrade.UI
                         hasKnown = true;
                         if (!string.Equals(tag, latest.Tag, StringComparison.OrdinalIgnoreCase)) needsUpdate = true;
                     }
-                    if (hasKnown && needsUpdate)
-                    {
-                        var selected = SelectedReleaseInfo(combo);
-                        bool selectedLatest = selected != null && string.Equals(selected.Tag, latest.Tag, StringComparison.OrdinalIgnoreCase);
-                        show = true;
-                        clickable = !selectedLatest;
-                        text = selectedLatest ? T("update.readyHint") : T("update.availableHint", latest.Tag);
-                    }
+                    if (hasKnown && needsUpdate) show = true;
                 }
             }
             hint.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             if (!show) return;
-            hint.Content = text;
-            hint.Cursor = clickable ? Cursors.Hand : Cursors.Arrow;
-            hint.Focusable = clickable;
+            var selected = SelectedReleaseInfo(combo);
+            bool selectedLatest = selected != null && string.Equals(selected.Tag, latest.Tag, StringComparison.OrdinalIgnoreCase);
+            hint.Content = T("update.availableHint", latest.Tag);
+            hint.Cursor = selectedLatest ? Cursors.Arrow : Cursors.Hand;
+            hint.Focusable = !selectedLatest;
         }
 
         StackPanel BuildPluginRow(InstallTarget target, TargetScan scan, ComponentDefinition def, string installedHint)
         {
             var row = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
             var top = new DockPanel();
+            var updateHint = CreateUpdateHint();
+            var statusRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var hint = Lbl(T("install.installedHint", installedHint), "CaptionText");
             hint.VerticalAlignment = VerticalAlignment.Center;
-            DockPanel.SetDock(hint, Dock.Right);
-            top.Children.Add(hint);
+            statusRow.Children.Add(hint);
+            statusRow.Children.Add(updateHint);
+            DockPanel.SetDock(statusRow, Dock.Right);
+            top.Children.Add(statusRow);
 
             var nameRow = new StackPanel { Orientation = Orientation.Horizontal };
             var check = new CheckBox
@@ -1486,8 +1486,6 @@ namespace MFG.AutoUpgrade.UI
             nameLink.VerticalAlignment = VerticalAlignment.Center;
             nameLink.ToolTip = nameUrl;
             nameRow.Children.Add(nameLink);
-            var updateHint = CreateUpdateHint();
-            nameRow.Children.Add(updateHint);
             top.Children.Add(nameRow);
             row.Children.Add(top);
 
@@ -1667,8 +1665,31 @@ namespace MFG.AutoUpgrade.UI
                 if (enabledCount == 0) ok = false;
             }
             _installButton.IsEnabled = ok;
+            bool hasVersionChange = false;
+            if (ok)
+            {
+                hasVersionChange = SelectedDiffersFromInstalled(_mfgCheck, _mfgCombo, ComponentKeys.MfgUnlocker)
+                    || SelectedDiffersFromInstalled(_fmCheck, _fmCombo, ComponentKeys.DlssgToXefg)
+                    || SelectedDiffersFromInstalled(_xefgCheck, _xefgCombo, ComponentKeys.XefgAco)
+                    || SelectedDiffersFromInstalled(_companionCheck, _companionCombo, ComponentKeys.OptiCompanion);
+            }
+            _installButton.Content = T(hasVersionChange ? "install.updateButton" : "install.button");
             if (_upgradeAllButton != null) _upgradeAllButton.IsEnabled = true;
             if (_restoreButton != null) _restoreButton.IsEnabled = !_busy;
+        }
+
+        bool SelectedDiffersFromInstalled(CheckBox check, ComboBox combo, string componentKey)
+        {
+            if (check == null || check.IsChecked != true) return false;
+            var rel = SelectedReleaseInfo(combo);
+            if (rel == null || string.IsNullOrEmpty(rel.Tag)) return false;
+            var tags = InstalledTagsFor(_currentScan, componentKey);
+            if (tags.Count == 0) return false;
+            foreach (var tag in tags)
+            {
+                if (!string.Equals(tag, rel.Tag, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
         }
 
         bool ComponentUsable(CheckBox check, ComboBox combo, string componentKey)
