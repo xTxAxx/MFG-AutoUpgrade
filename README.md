@@ -12,7 +12,7 @@ MFG AutoUpgrade 只是一个负责"下载、安装、更新、还原"的辅助�
 | XeFG Native ACO | Overclockers | 帧生成插件（provider 形式） | https://github.com/Overclockers/XeFG-Native-ACO |
 | MFGUnlocker 1.8+ 配套 OptiScaler | dashdogy | `dashdogy/OptiScaler` 仓库中的 `mfgunlocker-v*` 构建，与 MFG Unlocker 1.8+ 配套使用（可选） | https://github.com/dashdogy/OptiScaler |
 
-本工具的界面布局和视觉风格也模仿自 RedOtter。
+本工具的界面主题与控件样式改写自 RedOtter 的启动器代码，具体来源与协议义务见 [NOTICE.md](NOTICE.md)。
 
 **衷心感谢 RedOtter、MFG Unlocker、dlssg-to-xefg、XeFG Native ACO 和配套 OptiScaler 的所有作者与贡献者。** 这些项目的成果和版权都属于各自的作者；本工具只是把下载、替换、还原这些重复步骤自动化，没有他们的付出就没有这个工具。
 
@@ -52,6 +52,12 @@ MFG AutoUpgrade 是一个 Windows 小工具，用来给 **RedOtter 目录本身*
 - 用 RedOtter 更新或重装游戏后，配套 OptiScaler 可能被覆盖，回到本工具重新安装一次即可。
 - 设置中可以切换界面语言（简体中文 / English）、界面主题、网络代理（版本列表和组件从 GitHub 下载，网络不好时可以改代理），以及手动指定游戏库文件的位置。
 - 游戏库列表来自 RedOtter 自己的记录，本工具只读取，不会修改它，也不会改动 `OptiScaler.ini`。
+
+## 许可
+
+本项目以 [PolyForm Noncommercial License 1.0.0](LICENSE) 发布，仅限非商业用途：不得出售，不得收费分发或打包，也不得提供付费下载、付费安装或调试服务。本项目免费提供，如果你付费购买过，请立即申请退款。
+
+部分界面代码来自 RedOtter；来源说明、上游 `Required Notice` 原文行，以及运行时下载的各第三方组件协议见 [NOTICE.md](NOTICE.md)。
 
 ---
 
