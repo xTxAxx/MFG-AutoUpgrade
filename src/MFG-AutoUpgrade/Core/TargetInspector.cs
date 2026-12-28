@@ -62,8 +62,66 @@ namespace MFG.AutoUpgrade.Core
 
     public static class TargetInspector
     {
+        class OfficialHashEntry
+        {
+            public DateTime LastWriteUtc;
+            public HashSet<string> Hashes;
+        }
+
+        static readonly object OfficialHashGate = new object();
+        static readonly Dictionary<string, OfficialHashEntry> OfficialHashCache = new Dictionary<string, OfficialHashEntry>(StringComparer.OrdinalIgnoreCase);
+
+        static bool IsHex(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return false;
+            for (int i = 0; i < value.Length; i++)
+            {
+                var c = value[i];
+                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Reads SHA256SUMS.txt from the RedOtter folder and collects hashes of the bundled official OptiScaler.dll.</summary>
+        static HashSet<string> LoadOfficialBinaryHashes(string redOtterDir)
+        {
+            if (string.IsNullOrWhiteSpace(redOtterDir)) return null;
+            try
+            {
+                var manifest = Path.Combine(redOtterDir, "SHA256SUMS.txt");
+                if (!File.Exists(manifest)) return null;
+                var writeUtc = File.GetLastWriteTimeUtc(manifest);
+                lock (OfficialHashGate)
+                {
+                    OfficialHashEntry cached;
+                    if (OfficialHashCache.TryGetValue(manifest, out cached) && cached.LastWriteUtc == writeUtc) return cached.Hashes;
+                }
+                var hashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var raw in File.ReadAllLines(manifest))
+                {
+                    var line = raw.Trim();
+                    if (line.Length < 66) continue;
+                    var hash = line.Substring(0, 64).Trim().ToLowerInvariant();
+                    if (!IsHex(hash)) continue;
+                    var rest = line.Substring(64).TrimStart();
+                    if (rest.StartsWith("*", StringComparison.Ordinal)) rest = rest.Substring(1);
+                    rest = rest.Replace('\\', '/').TrimStart('.', '/');
+                    if (string.Equals(rest, "OptiScaler.dll", StringComparison.OrdinalIgnoreCase)) hashes.Add(hash);
+                }
+                lock (OfficialHashGate)
+                {
+                    OfficialHashCache[manifest] = new OfficialHashEntry { LastWriteUtc = writeUtc, Hashes = hashes };
+                }
+                return hashes;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         /// <summary>Read-only scan of a target: plugin folder, custom provider folder and the OptiScaler binary.</summary>
-        public static TargetScan Scan(InstallTarget target, StateData state, IDictionary<string, List<ReleaseInfo>> releases, string dataDir = null)
+        public static TargetScan Scan(InstallTarget target, StateData state, IDictionary<string, List<ReleaseInfo>> releases, string dataDir = null, string redOtterDir = null)
         {
             var scan = new TargetScan();
             if (target == null) return scan;
@@ -125,7 +183,7 @@ namespace MFG.AutoUpgrade.Core
 
             // 3) OptiScaler binary
             var stateKey = target.Kind == "redotter" ? TargetResolver.RedOtterKey(target.Root) : target.Key;
-            scan.Binary = InspectBinary(target, state, releases, stateKey, dataDir);
+            scan.Binary = InspectBinary(target, state, releases, stateKey, dataDir, redOtterDir);
             return scan;
         }
 
@@ -152,7 +210,7 @@ namespace MFG.AutoUpgrade.Core
             return map;
         }
 
-        public static BinaryInfo InspectBinary(InstallTarget target, StateData state, IDictionary<string, List<ReleaseInfo>> releases, string stateKey, string dataDir = null)
+        public static BinaryInfo InspectBinary(InstallTarget target, StateData state, IDictionary<string, List<ReleaseInfo>> releases, string stateKey, string dataDir = null, string redOtterDir = null)
         {
             var info = new BinaryInfo();
             var path = target != null ? target.OptiBinaryPath : null;
@@ -224,6 +282,14 @@ namespace MFG.AutoUpgrade.Core
                     }
                 }
                 catch { }
+            }
+            // Recognize the official binary shipped with RedOtter via its SHA256SUMS.txt (works for both RedOtter and game copies).
+            var officialDir = !string.IsNullOrWhiteSpace(redOtterDir) ? redOtterDir : (target != null && target.Kind == "redotter" ? target.Root : null);
+            var officialHashes = LoadOfficialBinaryHashes(officialDir);
+            if (officialHashes != null && officialHashes.Contains(info.Sha256))
+            {
+                info.Kind = "official";
+                return info;
             }
             info.Kind = "unknown";
             return info;

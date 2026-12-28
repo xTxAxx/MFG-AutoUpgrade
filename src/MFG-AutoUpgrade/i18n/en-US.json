@@ -31,6 +31,8 @@
   "component.dlssg-to-xefg": "dlssg-to-xefg (FakeMichau)",
   "component.xefg-aco": "XeFG Native ACO (Overclockers)",
   "component.opti-companion": "Companion OptiScaler",
+  "short.dlssg-to-xefg": "dlssg-to-xefg",
+  "short.xefg-aco": "XeFG ACO",
 
   "version.manual": "Manual / unknown",
   "version.unknown": "Unknown",
@@ -52,7 +54,7 @@
 
   "info.gamePath": "Game path",
   "info.source": "Source",
-  "info.libraryInstalled": "Library flag installed (informational)",
+  "info.libraryInstalled": "Library flag installed",
   "info.yes": "Yes",
   "info.no": "No",
   "info.unknown": "Unknown",
@@ -88,6 +90,7 @@
   "status.versionWithFile": "{0} ({1})",
   "status.providerIncomplete": "{0} (incomplete: missing dlssg\\dlssg_to_xefg_intel_is_better.dll)",
   "status.manualProvider": "{0} (manual / unknown source)",
+  "status.manualProviderSummary": "{0} manual provider(s)",
   "status.manualProvidersLabel": "Other providers",
   "status.binary.missing": "Missing",
   "status.binary.official": "Official RedOtter build",
@@ -116,6 +119,7 @@
   "install.companion.showExplain": "Show companion OptiScaler notes",
   "install.companion.hideExplain": "Hide notes",
   "install.companion.preview": "Current: {0}\n{1} will be replaced with: {2}. The official binary is backed up first for one-click restore.",
+  "install.companion.alreadySame": "Already on this Companion OptiScaler build; no replacement needed: {0}",
   "install.companion.versionMismatch": "Hint: pair the companion build with the same MFG Unlocker version (the selected MFG Unlocker corresponds to {0}, selected companion is {1}).",
   "install.companion.deprecatedHint": "Note: the upstream documentation marks this companion build as deprecated; only some legacy features remain.",
   "install.companion.backupNote": "The replaced official binary is backed up automatically under official/ in the data folder.",

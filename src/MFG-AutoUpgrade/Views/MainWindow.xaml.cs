@@ -25,7 +25,7 @@ namespace MFG.AutoUpgrade.UI
         bool _initialized;
 
         readonly Dictionary<string, List<ReleaseInfo>> _releases = new Dictionary<string, List<ReleaseInfo>>(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, string> _releaseErrors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, Exception> _releaseErrors = new Dictionary<string, Exception>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, DateTimeOffset> _releaseFetchedAt = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
         bool _releasesLoading;
         CancellationTokenSource _releaseCts;
@@ -161,6 +161,7 @@ namespace MFG.AutoUpgrade.UI
                 if (_closing) return;
                 Loc.Instance.RefreshAll();
                 RenderAll();
+                Status(T("status.ready"));
             }));
         }
 
@@ -216,6 +217,7 @@ namespace MFG.AutoUpgrade.UI
             _svc.Log.Info("RedOtter directory selected: " + dir);
             _selectingRedOtter = true;
             _selectedGameKey = null;
+            if (DetailsScroll != null) DetailsScroll.ScrollToTop();
             await RefreshLocalAsync();
             UpdateRedOtterCard();
         }
@@ -226,6 +228,7 @@ namespace MFG.AutoUpgrade.UI
             _selectingRedOtter = true;
             _selectedGameKey = null;
             ClearGameSelectionVisual();
+            if (DetailsScroll != null) DetailsScroll.ScrollToTop();
             await RefreshLocalAsync();
         }
 
@@ -242,6 +245,7 @@ namespace MFG.AutoUpgrade.UI
             if (key == null) return;
             _selectingRedOtter = false;
             _selectedGameKey = key;
+            if (DetailsScroll != null) DetailsScroll.ScrollToTop();
             await RefreshLocalAsync();
         }
 
@@ -407,7 +411,7 @@ namespace MFG.AutoUpgrade.UI
                     catch (Exception ex)
                     {
                         _svc.Log.Warn("Release fetch failed for " + def.Key + ": " + ex.Message);
-                        _releaseErrors[def.Key] = DescribeException(ex);
+                        _releaseErrors[def.Key] = ex;
                     }
                 }
             }
@@ -451,7 +455,7 @@ namespace MFG.AutoUpgrade.UI
                 try
                 {
                     var t = pair.Value.ToTarget();
-                    snap.GameScans[pair.Key] = TargetInspector.Scan(t, state, releases, _svc.Paths.DataDir);
+                    snap.GameScans[pair.Key] = TargetInspector.Scan(t, state, releases, _svc.Paths.DataDir, _svc.Settings.RedOtterDir);
                     snap.RunningByGame[pair.Key] = ProcessDetector.IsGameRunning(pair.Value.GameRoot);
                 }
                 catch { }
@@ -470,7 +474,7 @@ namespace MFG.AutoUpgrade.UI
             snap.Target = target;
             if (target != null)
             {
-                try { snap.Scan = TargetInspector.Scan(target, state, releases, _svc.Paths.DataDir); }
+                try { snap.Scan = TargetInspector.Scan(target, state, releases, _svc.Paths.DataDir, _svc.Settings.RedOtterDir); }
                 catch (Exception ex) { _svc.Log.Error("Target scan failed", ex); }
             }
             return snap;
@@ -682,9 +686,11 @@ namespace MFG.AutoUpgrade.UI
                 if (providers.Count > 0)
                 {
                     var p = providers[0];
-                    parts.Add(T("component." + key) + " " + (string.IsNullOrEmpty(p.Tag) ? T("version.unknown") : p.Tag));
+                    parts.Add(T("short." + key) + " " + (string.IsNullOrEmpty(p.Tag) ? T("version.unknown") : p.Tag));
                 }
             }
+            var manualProviders = scan.ManualProviders();
+            if (manualProviders.Count > 0) parts.Add(T("status.manualProviderSummary", manualProviders.Count));
             if (scan.Binary != null)
             {
                 if (scan.Binary.Kind == "companion") parts.Add(T("status.binary.companion", scan.Binary.CompanionTag ?? "?"));
@@ -974,13 +980,34 @@ namespace MFG.AutoUpgrade.UI
 
             if (_releaseErrors.Count > 0)
             {
-                var errBox = Banner("ErrorBoxStyle");
+                bool usingCache = false;
+                foreach (var key in _releaseErrors.Keys)
+                {
+                    List<ReleaseInfo> cached;
+                    if (_releases.TryGetValue(key, out cached) && cached != null && cached.Count > 0) usingCache = true;
+                }
+                var errBox = Banner(usingCache ? "WarningBoxStyle" : "ErrorBoxStyle");
                 errBox.Margin = new Thickness(0, 0, 0, 10);
                 var errStack = new StackPanel();
-                errStack.Children.Add(LblColor(T("install.releaseErrorHeading"), "RowTitleText", "ThemeDanger"));
+                errStack.Children.Add(LblColor(T("install.releaseErrorHeading"), "RowTitleText", usingCache ? "ThemeWarning" : "ThemeDanger"));
+                // Group identical errors (for example API rate limiting hits all repositories) into one line.
+                var errorOrder = new List<string>();
+                var errorsByText = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
                 foreach (var pair in _releaseErrors)
                 {
-                    errStack.Children.Add(Lbl(T("install.releaseError", T("component." + pair.Key), pair.Value), "CaptionText", new Thickness(0, 4, 0, 0)));
+                    var errorText = DescribeException(pair.Value);
+                    List<string> components;
+                    if (!errorsByText.TryGetValue(errorText, out components))
+                    {
+                        components = new List<string>();
+                        errorsByText[errorText] = components;
+                        errorOrder.Add(errorText);
+                    }
+                    components.Add(T("component." + pair.Key));
+                }
+                foreach (var errorText in errorOrder)
+                {
+                    errStack.Children.Add(Lbl(T("install.releaseError", string.Join(" / ", errorsByText[errorText].ToArray()), errorText), "CaptionText", new Thickness(0, 4, 0, 0)));
                 }
                 errStack.Children.Add(Lbl(T("install.releaseErrorHint"), "CaptionText", new Thickness(0, 4, 0, 0)));
                 errBox.Child = errStack;
@@ -1225,7 +1252,10 @@ namespace MFG.AutoUpgrade.UI
             _companionPreview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeInk");
             var currentDesc = scan != null ? BinaryKindText(scan.Binary) : T("version.unknown");
             var newDesc = T("status.binary.companion", rel.Tag);
-            _companionPreview.Text = T("install.companion.preview", currentDesc, target.OptiBinaryPath, newDesc);
+            bool alreadySame = scan != null && scan.Binary != null && scan.Binary.Kind == "companion"
+                && string.Equals(scan.Binary.CompanionTag, rel.Tag, StringComparison.OrdinalIgnoreCase);
+            if (alreadySame) _companionPreview.Text = T("install.companion.alreadySame", target.OptiBinaryPath);
+            else _companionPreview.Text = T("install.companion.preview", currentDesc, target.OptiBinaryPath, newDesc);
             // Non-blocking hint when the companion tag does not match the selected MFG Unlocker version.
             var mfgRel = SelectedReleaseInfo(_mfgCombo);
             if (mfgRel != null && !string.IsNullOrEmpty(mfgRel.Tag))

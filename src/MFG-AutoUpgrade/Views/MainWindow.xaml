@@ -98,7 +98,7 @@
       </DockPanel>
 
       <!-- Details -->
-      <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <ScrollViewer x:Name="DetailsScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
         <StackPanel x:Name="DetailsPanel" Margin="24,16,24,24"/>
       </ScrollViewer>
     </Grid>

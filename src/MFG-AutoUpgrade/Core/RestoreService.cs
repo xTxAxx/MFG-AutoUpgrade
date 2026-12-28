@@ -60,7 +60,7 @@ namespace MFG.AutoUpgrade.Core
                 plan.BlockDetail = target != null ? target.Root : "";
                 return plan;
             }
-            if (scan == null) scan = TargetInspector.Scan(target, state, null, dataDir);
+            if (scan == null) scan = TargetInspector.Scan(target, state, null, dataDir, redOtterDir);
 
             // Removable MFG files and folders
             foreach (var mfg in scan.MfgInstallations)

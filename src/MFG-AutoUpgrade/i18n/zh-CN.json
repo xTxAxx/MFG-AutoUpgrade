@@ -31,6 +31,8 @@
   "component.dlssg-to-xefg": "dlssg-to-xefg（FakeMichau）",
   "component.xefg-aco": "XeFG Native ACO（Overclockers）",
   "component.opti-companion": "配套 OptiScaler",
+  "short.dlssg-to-xefg": "dlssg-to-xefg",
+  "short.xefg-aco": "XeFG ACO",
 
   "version.manual": "手动 / 未知",
   "version.unknown": "未知",
@@ -52,7 +54,7 @@
 
   "info.gamePath": "游戏路径",
   "info.source": "来源",
-  "info.libraryInstalled": "库标记 installed（仅供参考）",
+  "info.libraryInstalled": "库标记 installed（参考）",
   "info.yes": "是",
   "info.no": "否",
   "info.unknown": "未知",
@@ -88,6 +90,7 @@
   "status.versionWithFile": "{0}（{1}）",
   "status.providerIncomplete": "{0}（不完整：缺少 dlssg\\dlssg_to_xefg_intel_is_better.dll）",
   "status.manualProvider": "{0}（手动 / 未知来源）",
+  "status.manualProviderSummary": "手动 provider {0} 个",
   "status.manualProvidersLabel": "其他 provider",
   "status.binary.missing": "缺失",
   "status.binary.official": "RedOtter 官方原版",
@@ -116,6 +119,7 @@
   "install.companion.showExplain": "查看配套 OptiScaler 说明",
   "install.companion.hideExplain": "收起说明",
   "install.companion.preview": "当前：{0}\n将把 {1} 替换为：{2}；替换前会先备份官方原版用于一键还原。",
+  "install.companion.alreadySame": "当前已是该版本配套 OptiScaler，无需替换：{0}",
   "install.companion.versionMismatch": "提示：建议搭配与 MFG Unlocker 同版本的配套构建（当前 MFG 选择对应 {0}，所选为 {1}）。",
   "install.companion.deprecatedHint": "注意：该配套版本已被上游文档标记为弃用，仅保留部分旧功能。",
   "install.companion.backupNote": "替换前会自动把被替换的官方原版二进制备份到数据目录 official/ 下。",

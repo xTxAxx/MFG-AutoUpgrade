@@ -516,6 +516,21 @@ namespace MFG.AutoUpgrade.Tests
                 var scanNoMeta = TargetInspector.Scan(target, state, null, null);
                 AssertEqual("unknown", scanNoMeta.Binary.Kind, "binary unknown without metadata");
                 Assert(scanNoMeta.MfgInstallations[0].TagListed == null, "tag listed unknown without metadata");
+
+                // Official binary detection through RedOtter SHA256SUMS.txt.
+                var officialBytes = MakePe(0x8664, 77);
+                WriteBytes(Path.Combine(root, "OptiScaler.dll"), officialBytes);
+                WriteFile(Path.Combine(root, "SHA256SUMS.txt"), FileSystemUtil.Sha256Bytes(officialBytes).ToUpperInvariant() + " *OptiScaler.dll\r\n" + new string('A', 64) + " *other.dll\r\n");
+                var scanOfficial = TargetInspector.Scan(target, state, releases, null);
+                AssertEqual("official", scanOfficial.Binary.Kind, "official binary recognized by SHA256SUMS");
+                var gameRoot = Path.Combine(dir, "OfficialGame");
+                Directory.CreateDirectory(gameRoot);
+                WriteBytes(Path.Combine(gameRoot, "winmm.dll"), officialBytes);
+                var gameTarget = new InstallTarget { Kind = "game", Key = "game:epic:official", Root = gameRoot, OptiBinaryPath = Path.Combine(gameRoot, "winmm.dll"), ProxyName = "winmm.dll" };
+                var gameScanNoDir = TargetInspector.Scan(gameTarget, state, null, root);
+                AssertEqual("unknown", gameScanNoDir.Binary.Kind, "game binary unknown without RedOtterDir");
+                var gameScanWithDir = TargetInspector.Scan(gameTarget, state, null, root, root);
+                AssertEqual("official", gameScanWithDir.Binary.Kind, "game binary official via RedOtterDir SHA256SUMS");
             }
             finally
             {

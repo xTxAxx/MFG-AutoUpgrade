@@ -362,13 +362,13 @@
     <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorder}"/>
     <Setter Property="SelectionBrush" Value="{DynamicResource ThemeAccent}"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="Padding" Value="10,7"/>
+    <Setter Property="Padding" Value="10,5"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="TextBox">
           <Grid x:Name="Root">
             <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" SnapsToDevicePixels="True">
-              <ScrollViewer x:Name="PART_ContentHost" Focusable="False" Margin="{TemplateBinding Padding}"/>
+              <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
             </Border>
             <Border x:Name="FocusLine" Height="2" VerticalAlignment="Bottom" Margin="1,0" CornerRadius="0,0,5,5" Background="{DynamicResource ThemeAccent}" Visibility="Collapsed" IsHitTestVisible="False"/>
           </Grid>
