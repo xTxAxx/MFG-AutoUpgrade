@@ -1,31 +1,58 @@
 # MFG AutoUpgrade
 
-为 RedOtter 和 RedOtter 安装的游戏安装 / 更新 MFG 相关组件的小工具（C# .NET Framework 4.8 + WPF，单文件 exe，无第三方运行时依赖）。
+## 本项目用到的其他项目
 
-- 组件：MFG Unlocker、dlssg-to-xefg（FakeMichau）、XeFG Native ACO（Overclockers），以及可选的配套 OptiScaler（`dashdogy/OptiScaler` 的 `mfgunlocker-v*` 构建）。
-- 只读识别 RedOtter 游戏库（默认 `%LOCALAPPDATA%\OptScalerNR\Launcher\library.json`）与 `amd-presr-install.txt`；不读取、不修改 `OptiScaler.ini`。
-- 一键还原 RedOtter 官方原版 OptiScaler 并移除 MFG 文件；替换配套 OptiScaler 前自动备份官方原版。
-- 中英双语，5 种主题，直连 / 跟随系统 / 手动代理。
+MFG AutoUpgrade 只是一个负责"下载、安装、更新、还原"的辅助工具，真正干活的组件都来自下面这些项目：
 
-详细需求与边界见 `MFG-AutoUpgrade-plan.md`。
+| 项目 | 作者 | 说明 | 链接 |
+| --- | --- | --- | --- |
+| RedOtter | TheAutomatic | 安装并管理游戏 OptiScaler 的工具；本工具操作的就是 RedOtter 目录和它安装的游戏 | https://github.com/TheAutomatic/dlss-5-amd-project |
+| MFG Unlocker | dashdogy | 帧生成插件（`.asi` 形式） | https://github.com/dashdogy/MFG-Unlocker |
+| dlssg-to-xefg | FakeMichau | 帧生成插件（provider 形式） | https://github.com/FakeMichau/dlssg-to-xefg |
+| XeFG Native ACO | Overclockers | 帧生成插件（provider 形式） | https://github.com/Overclockers/XeFG-Native-ACO |
+| MFGUnlocker 1.8+ 配套 OptiScaler | dashdogy | `dashdogy/OptiScaler` 仓库中的 `mfgunlocker-v*` 构建，与 MFG Unlocker 1.8+ 配套使用（可选） | https://github.com/dashdogy/OptiScaler |
 
-## 编译与测试
+本工具的界面布局和视觉风格也模仿自 RedOtter。
 
-本机不编译。所有构建与测试只在 GitHub Actions 中手动触发：
+**衷心感谢 RedOtter、MFG Unlocker、dlssg-to-xefg、XeFG Native ACO 和配套 OptiScaler 的所有作者与贡献者。** 这些项目的成果和版权都属于各自的作者；本工具只是把下载、替换、还原这些重复步骤自动化，没有他们的付出就没有这个工具。
 
-1. 把仓库推送到 GitHub。
-2. 打开 Actions → `build` 工作流 → "Run workflow"。
-3. `test` job 运行 `tests\MFG-AutoUpgrade.Tests`（沙盒集成测试 + i18n 检查）。
-4. `build` job 上传 artifact `MFG-AutoUpgrade`，其中只有单个 `MFG-AutoUpgrade.exe`。
+## 本项目是干什么的
 
-## 数据目录
+MFG AutoUpgrade 是一个 Windows 小工具，用来给 **RedOtter 目录本身** 以及 **通过 RedOtter 安装的游戏** 一键安装、更新和还原 MFG 相关组件：
 
-默认 `<exe 所在目录>\data\`（设置、状态、官方快照、Release 缓存、下载缓存、日志）。如果 exe 所在目录不可写，会回退到 `%LOCALAPPDATA%\MFG-AutoUpgrade\data\`。
+- 三个帧生成插件：MFG Unlocker、dlssg-to-xefg、XeFG Native ACO，会自动从 GitHub 获取最新版本列表并下载；
+- 可选的 MFGUnlocker 1.8+ 配套 OptiScaler，版本号与 MFG Unlocker 对应；
+- 替换前自动备份官方原版 OptiScaler，之后可以一键还原为官方原版并移除 MFG 文件。
 
-## 新增语言
+## 使用前提
 
-1. 在 `src\MFG-AutoUpgrade\i18n\` 下复制 `en-US.json` 为新文件，例如 `ja-JP.json`，翻译所有 key 的值（key 集合必须一致）。
-2. 在 `src\MFG-AutoUpgrade\MFG-AutoUpgrade.csproj` 中添加对应的 `EmbeddedResource`（`LogicalName="MFG.AutoUpgrade.i18n.ja-JP.json"`）。
-3. 在 `src\MFG-AutoUpgrade\App.xaml.cs` 的 `BuiltInCultures` 数组中加入 `"ja-JP"`，并在 `Core\I18n.cs` 的 `Detect` 方法里按需要把对应系统语言映射到它。
-4. 在 `Views\SettingsDialog.cs` 的语言下拉中增加一项（`language.ja-JP` 文案）。
-5. 重新手动触发 GitHub Actions 编译。
+**必须先使用 RedOtter 安装官方 OptiScaler 之后，本工具才能使用。**
+
+本工具不包含 RedOtter、OptiScaler 和任何一个插件，也不会替你安装它们：
+
+- 先在 RedOtter 中装好官方 OptiScaler（RedOtter 目录本身，或者以 optiscaler 方式安装的游戏）；
+- 如果游戏在列表里显示"RedOtter 未安装"或"不适用"，说明它还没有通过 RedOtter 装好官方 OptiScaler，请先在 RedOtter 里处理，再回来刷新。
+
+## 使用教程
+
+1. **下载运行**：从 Releases 页面下载 `MFG-AutoUpgrade.exe`，放到任意文件夹，双击即可运行，无需安装。
+2. **选择 RedOtter**：第一次打开时点击"选择 RedOtter.exe"，选中 RedOtter 解压包根目录里的 `RedOtter.exe`。左侧卡片显示"目录有效"后即可进入下一步。
+3. **选择要操作的对象**：
+   - 点击左侧的 **RedOtter 卡片**：操作 RedOtter 目录本身。装到这里的插件，之后用 RedOtter 安装或更新游戏时会自动带进游戏。
+   - 点击左侧 **游戏库里的某个游戏**：只操作这一个游戏，适合游戏更新后单独补装或单独还原。
+4. **安装 / 更新**：在"安装 / 更新 MFG 组件"卡片里勾选要装的组件，每个组件在下拉框中选择版本。
+   - 三个帧生成插件可以一起安装，进入游戏后在 OptiScaler 菜单里切换要使用的那个。
+   - "MFGUnlocker 1.8+ 配套 OptiScaler"是可选项，建议与 MFG Unlocker 版本对应（例如 MFG Unlocker v1.8.2 搭配 mfgunlocker-v1.8.2）。
+   - 点"安装所选"。如果弹出覆盖提示，确认即可；如果提示游戏正在运行，先关闭游戏再重试。
+5. **还原为官方原版**：想恢复干净状态时，点"还原为官方 OptiScaler 并移除 MFG 文件"，勾选要删除的项目并确认。之前安装配套 OptiScaler 时会自动备份官方原版，这里会用备份恢复。
+
+几个小提示：
+
+- 本工具仅适用于 AMD 显卡。
+- 用 RedOtter 更新或重装游戏后，配套 OptiScaler 可能被覆盖，回到本工具重新安装一次即可。
+- 设置中可以切换界面语言（简体中文 / English）、界面主题、网络代理（版本列表和组件从 GitHub 下载，网络不好时可以改代理），以及手动指定游戏库文件的位置。
+- 游戏库列表来自 RedOtter 自己的记录，本工具只读取，不会修改它，也不会改动 `OptiScaler.ini`。
+
+---
+
+维护与二次开发说明见 [AGENTS.md](AGENTS.md)。
