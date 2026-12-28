@@ -1205,6 +1205,7 @@ namespace MFG.AutoUpgrade.UI
             companionRow.Children.Add(_companionUpdateHint);
             companionStack.Children.Add(companionRow);
             _companionCombo = new ComboBox { Margin = new Thickness(0, 8, 0, 0), Height = 32 };
+            ComboWheel.Disable(_companionCombo);
             FillReleaseCombo(_companionCombo, ComponentKeys.OptiCompanion, targetKey, null);
             companionStack.Children.Add(_companionCombo);
             _companionUpdateHint.Click += delegate
@@ -1217,8 +1218,6 @@ namespace MFG.AutoUpgrade.UI
             };
             _companionPreview = Lbl("", "CaptionText", new Thickness(0, 6, 0, 0));
             companionStack.Children.Add(_companionPreview);
-            var backupNote = Lbl(T("install.companion.backupNote"), "FaintText", new Thickness(0, 4, 0, 0));
-            companionStack.Children.Add(backupNote);
             companionCard.Child = companionStack;
             stack.Children.Add(companionCard);
 
@@ -1419,6 +1418,7 @@ namespace MFG.AutoUpgrade.UI
             row.Children.Add(top);
 
             var combo = new ComboBox { Margin = new Thickness(0, 6, 0, 0), Height = 32 };
+            ComboWheel.Disable(combo);
             FillReleaseCombo(combo, def.Key, target.Key, null);
             row.Children.Add(combo);
 

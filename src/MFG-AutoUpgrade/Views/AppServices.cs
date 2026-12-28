@@ -1,6 +1,8 @@
 using System;
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using MFG.AutoUpgrade.Core;
 
@@ -38,6 +40,22 @@ namespace MFG.AutoUpgrade.UI
         public static readonly Geometry RestoreGlyphSmall = Freeze("M 12.5 8 A 4.5 4.5 0 1 1 11.1 4.6 M 11.5 1.75 V 4.75 H 8.5");
         public static readonly Geometry ThemeGlyph = Freeze("M 8 5 A 3 3 0 1 1 8 11 A 3 3 0 1 1 8 5 Z M 8 1.25 V 2.75 M 8 13.25 V 14.75 M 1.25 8 H 2.75 M 13.25 8 H 14.75 M 3.2 3.2 L 4.25 4.25 M 11.75 11.75 L 12.8 12.8 M 3.2 12.8 L 4.25 11.75 M 11.75 4.25 L 12.8 3.2");
         public static readonly Geometry AppUpdateGlyph = Freeze("M 8 2 V 9.5 M 4.75 6.25 L 8 9.5 L 11.25 6.25 M 2.5 12.75 H 13.5");
+    }
+
+    /// <summary>Stops the mouse wheel from changing a ComboBox selection while the list is closed.</summary>
+    public static class ComboWheel
+    {
+        public static void Disable(ComboBox combo)
+        {
+            if (combo != null) combo.PreviewMouseWheel += OnPreviewMouseWheel;
+        }
+
+        static void OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            var combo = sender as ComboBox;
+            if (combo != null && combo.IsDropDownOpen) return;
+            e.Handled = true;
+        }
     }
 
     /// <summary>Indexer-based localization source for XAML bindings such as {Binding [main.selectRedOtter]}.</summary>

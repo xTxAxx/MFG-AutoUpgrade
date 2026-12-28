@@ -111,6 +111,7 @@ namespace MFG.AutoUpgrade.UI
         ComboBox MakeCombo()
         {
             var combo = new ComboBox { Height = 32, MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 220, DisplayMemberPath = "Label" };
+            ComboWheel.Disable(combo);
             _combos.Add(combo);
             return combo;
         }
