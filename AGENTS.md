@@ -145,7 +145,7 @@ tests/MFG-AutoUpgrade.Tests/Program.cs    15 个沙盒/集成测试
 
 - `AppPaths.Resolve`：默认 `<exe 目录>\data\`；若不可写（写探针失败）回退 `%LOCALAPPDATA%\MFG-AutoUpgrade\data\` 并置 `UsedFallback=true`。
 - 布局：
-  - `settings.json`：`language`（`auto|zh-CN|en-US`）、`theme`（`auto|light|dark|classic|midnight`）、`redOtterDir`、`libraryPath`、`proxyMode`（`direct|system|manual`）、`manualProxy`（默认 `http://127.0.0.1:7890`）、`autoCheckUpdates`（默认 `true`，启动时是否自动检测本软件更新）、`window{left,top,width,height,maximized}`。
+  - `settings.json`：`language`（`auto|zh-CN|en-US`）、`theme`（`auto|light|dark|classic|midnight`）、`redOtterDir`、`libraryPath`、`proxyMode`（`direct|system|manual`）、`manualProxy`（默认 `http://127.0.0.1:7890`）、`autoCheckUpdates`（默认 `true`，启动时是否自动检测本软件与插件更新）、`window{left,top,width,height,maximized}`。
   - `state.json`：`schema=1`；`targets{key:{kind,gameRoot,proxy,components{compKey:{tag,asset,file,folder,target,sha256,installedAt}},officialSnapshot:{relativePath,sha256}}}`；`knownCompanionDigests{tag:sha256}`。
   - `official/`：官方原版快照（路径见 4.4）。
   - `cache/releases/<owner>__<repo>.json`：release 列表缓存（`fetchedAt` + `releases[]`）。

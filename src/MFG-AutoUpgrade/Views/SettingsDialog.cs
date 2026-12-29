@@ -214,7 +214,6 @@ namespace MFG.AutoUpgrade.UI
             autoUpdateCheck.Checked += delegate { _draft.AutoCheckUpdates = true; };
             autoUpdateCheck.Unchecked += delegate { _draft.AutoCheckUpdates = false; };
             panel.Children.Add(autoUpdateCheck);
-            panel.Children.Add(AddLabel("settings.update.autoCheckHint", "CaptionText", new Thickness(0, 4, 0, 0)));
             panel.Children.Add(new Border { Height = 12 });
 
             // Proxy

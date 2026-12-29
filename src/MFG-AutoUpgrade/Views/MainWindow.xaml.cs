@@ -80,8 +80,11 @@ namespace MFG.AutoUpgrade.UI
             _initialized = true;
             LoadCachedReleases();
             await RefreshLocalAsync();
-            _ = LoadReleasesAsync();
-            if (_svc.Settings.AutoCheckUpdates) _ = CheckAppUpdateAsync();
+            if (_svc.Settings.AutoCheckUpdates)
+            {
+                _ = LoadReleasesAsync();
+                _ = CheckAppUpdateAsync();
+            }
         }
 
         void OnWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)
