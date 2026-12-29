@@ -26,6 +26,8 @@ MFG AutoUpgrade 是一个 Windows 小工具，用来给 **RedOtter 目录本身*
 - 可选的 MFGUnlocker 1.8+ 配套 OptiScaler，版本号与 MFG Unlocker 对应；
 - 替换前自动备份官方原版 OptiScaler，之后可以一键还原为官方原版并移除 MFG 文件。
 
+![MFG AutoUpgrade 主界面](docs/screenshot.png)
+
 ## 使用前提
 
 **必须先使用 RedOtter 安装官方 OptiScaler 之后，本工具才能使用。**
