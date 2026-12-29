@@ -80,7 +80,8 @@ jobs:
           Compress-Archive -Path $stage -DestinationPath $zip
           $info = (Get-Item (Join-Path $stage "MFG-AutoUpgrade.exe")).VersionInfo
           Write-Host "FileVersion=$($info.FileVersion) ProductVersion=$($info.ProductVersion)"
-          if ($info.ProductVersion -ne $env:VERSION) { throw "Built exe ProductVersion '$($info.ProductVersion)' does not match VERSION '$env:VERSION'" }
+          $productVersion = $info.ProductVersion -replace '\+.*$', ''
+          if ($productVersion -ne $env:VERSION) { throw "Built exe ProductVersion '$($info.ProductVersion)' does not match VERSION '$env:VERSION'" }
           $check = "artifact\zipcheck"
           Expand-Archive -Path $zip -DestinationPath $check -Force
           foreach ($name in @("MFG-AutoUpgrade.exe", "README.md", "LICENSE", "NOTICE.md")) {

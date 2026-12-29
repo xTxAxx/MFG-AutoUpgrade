@@ -36,7 +36,8 @@ jobs:
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid VERSION file content: '$version'" }
           $info = (Get-Item $exe).VersionInfo
           Write-Host "FileVersion=$($info.FileVersion) ProductVersion=$($info.ProductVersion)"
-          if ($info.ProductVersion -ne $version) { throw "Built exe ProductVersion '$($info.ProductVersion)' does not match VERSION '$version'" }
+          $productVersion = $info.ProductVersion -replace '\+.*$', ''
+          if ($productVersion -ne $version) { throw "Built exe ProductVersion '$($info.ProductVersion)' does not match VERSION '$version'" }
           if (Test-Path artifact) { Remove-Item artifact -Recurse -Force }
           $stage = "artifact\MFG-AutoUpgrade"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
