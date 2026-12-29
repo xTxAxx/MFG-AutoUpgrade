@@ -23,8 +23,8 @@
 
 | 工作流 | 文件 | 做什么 |
 | --- | --- | --- |
-| build | `.github/workflows/build.yml` | `test` job：`dotnet run --project tests\MFG-AutoUpgrade.Tests\MFG-AutoUpgrade.Tests.csproj -c Release`；`build` job：`msbuild src\MFG-AutoUpgrade\MFG-AutoUpgrade.csproj /restore /p:Configuration=Release`，上传 artifact `MFG-AutoUpgrade`（单个 `MFG-AutoUpgrade.exe`，要求 `bin\Release` 下无 `.exe.config` / `.pdb`）。 |
-| release | `.github/workflows/release.yml` | 输入 `version`（`1.2.3` 或 `v1.2.3`）与 `prerelease`；校验 semver 且 tag `v<version>` 不存在；以 `/p:Version=...` 等覆盖版本构建；生成 GitHub Release 并上传 `MFG-AutoUpgrade-v<version>.zip`（压缩包内为 `MFG-AutoUpgrade/MFG-AutoUpgrade.exe`）。 |
+| build | `.github/workflows/build.yml` | `test` job：`dotnet run --project tests\MFG-AutoUpgrade.Tests\MFG-AutoUpgrade.Tests.csproj -c Release`；`build` job：`msbuild src\MFG-AutoUpgrade\MFG-AutoUpgrade.csproj /restore /p:Configuration=Release`，读取根目录 `VERSION` 校验格式，上传 artifact `MFG-AutoUpgrade`（`MFG-AutoUpgrade-v<VERSION>.zip`，压缩包内为 `MFG-AutoUpgrade/` 下的 `MFG-AutoUpgrade.exe`、`README.md`、`LICENSE`、`NOTICE.md`，要求 `bin\Release` 下无 `.exe.config` / `.pdb`，并校验 exe 的 ProductVersion 与 `VERSION` 一致）。 |
+| release | `.github/workflows/release.yml` | 输入只有 `prerelease`；版本号来自根目录 `VERSION`，校验为 `x.y.z` 且 tag `v<version>` 不存在；直接 `msbuild ... /p:Configuration=Release`（csproj 自己从 `VERSION` 取版本）；生成 GitHub Release 并上传 `MFG-AutoUpgrade-v<version>.zip`（压缩包内为 `MFG-AutoUpgrade/` 下的 `MFG-AutoUpgrade.exe`、`README.md`、`LICENSE`、`NOTICE.md`）。 |
 
 项目文件要点：
 
@@ -198,7 +198,7 @@ tests/MFG-AutoUpgrade.Tests/Program.cs    15 个沙盒/集成测试
 | 改界面 | `Views/MainWindow.xaml(.cs)`、`Views/Dialogs.cs`、`Themes/Controls.xaml`、`Themes/Theme.cs`；注意 WPF 绑定默认双向的历史坑（见 git log：`sidebar Run binding OneWay`），文本绑定显式 `Mode=OneWay` |
 | 改设置或状态字段 | `SettingsStore`（`Normalize*`/Load/Save 同步）、`StateStore`（Load/Save 同步，保持 schema 兼容：缺失字段取默认、未知字段忽略）、`AppServices`、`SettingsDialog` |
 | 改翻译 | 只动 `i18n/*.json`，两份同步 |
-| 升级版本号发版 | 不改仓库文件，由用户触发 `release` 工作流并输入版本号；`csproj` 里默认 `1.0.4` 仅作为本地/构建默认值 |
+| 升级版本号发版 | 修改根目录 `VERSION`（纯 `x.y.z`，无 BOM）并提交，然后触发 `release`，无需手填版本号；`csproj` 的 `Version`/`AssemblyVersion`/`FileVersion` 从 `VERSION` 读取，`app.manifest` 的 `assemblyIdentity version` 由 `StampAppManifest` target 在编译前写入 `obj\app.stamped.manifest` |
 
 ## 10. 已知坑与细则
 
