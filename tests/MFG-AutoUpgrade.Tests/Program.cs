@@ -142,6 +142,7 @@ namespace MFG.AutoUpgrade.Tests
                     LibraryPath = @"D:\lib.json",
                     ProxyMode = "manual",
                     ManualProxy = "http://127.0.0.1:7890",
+                    AutoCheckUpdates = false,
                     Window = new WindowPlacement { Left = 10, Top = 20, Width = 1240, Height = 800, Maximized = false }
                 };
                 SettingsStore.Save(file, data, null);
@@ -150,12 +151,14 @@ namespace MFG.AutoUpgrade.Tests
                 AssertEqual("midnight", loaded.Theme, "theme");
                 AssertEqual(@"C:\RedOtter", loaded.RedOtterDir, "redotter dir");
                 AssertEqual("manual", loaded.ProxyMode, "proxy mode");
+                Assert(!loaded.AutoCheckUpdates, "auto check updates round-trip");
                 Assert(loaded.Window != null && loaded.Window.Width == 1240, "window placement");
                 Assert(!File.ReadAllBytes(file).Take(3).SequenceEqual(new byte[] { 0xEF, 0xBB, 0xBF }), "no BOM");
 
                 File.WriteAllText(file, "{not json");
                 var fallback = SettingsStore.Load(file, null);
                 AssertEqual("auto", fallback.Language, "corrupt fallback");
+                Assert(fallback.AutoCheckUpdates, "auto check updates defaults to true");
                 Assert(Directory.GetFiles(dir, "settings.json.corrupt-*").Length == 1, "corrupt backup created");
 
                 Assert(SettingsStore.IsValidManualProxy("http://127.0.0.1:7890"), "valid manual proxy");

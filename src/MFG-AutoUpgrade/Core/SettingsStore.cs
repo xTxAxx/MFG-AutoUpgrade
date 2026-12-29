@@ -22,6 +22,7 @@ namespace MFG.AutoUpgrade.Core
         public string LibraryPath = "";
         public string ProxyMode = "direct";
         public string ManualProxy = "http://127.0.0.1:7890";
+        public bool AutoCheckUpdates = true;
         public WindowPlacement Window;
     }
 
@@ -50,6 +51,7 @@ namespace MFG.AutoUpgrade.Core
                 data.ProxyMode = NormalizeProxyMode(Json.GetString(obj, "proxyMode"));
                 var manual = (Json.GetString(obj, "manualProxy") ?? string.Empty).Trim();
                 data.ManualProxy = manual.Length > 0 ? manual : DefaultManualProxy;
+                data.AutoCheckUpdates = Json.GetBool(obj, "autoCheckUpdates", true);
                 var win = Json.AsObject(obj.ContainsKey("window") ? obj["window"] : null);
                 if (win != null)
                 {
@@ -90,6 +92,7 @@ namespace MFG.AutoUpgrade.Core
                 obj["libraryPath"] = data.LibraryPath ?? string.Empty;
                 obj["proxyMode"] = NormalizeProxyMode(data.ProxyMode);
                 obj["manualProxy"] = string.IsNullOrWhiteSpace(data.ManualProxy) ? DefaultManualProxy : data.ManualProxy.Trim();
+                obj["autoCheckUpdates"] = data.AutoCheckUpdates;
                 if (data.Window != null)
                 {
                     var win = new Dictionary<string, object>();

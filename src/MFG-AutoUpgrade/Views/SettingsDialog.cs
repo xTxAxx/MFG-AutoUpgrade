@@ -73,6 +73,7 @@ namespace MFG.AutoUpgrade.UI
                 LibraryPath = s.LibraryPath,
                 ProxyMode = s.ProxyMode,
                 ManualProxy = s.ManualProxy,
+                AutoCheckUpdates = s.AutoCheckUpdates,
                 Window = s.Window
             };
         }
@@ -199,6 +200,21 @@ namespace MFG.AutoUpgrade.UI
                 Theme.Apply(value);
             };
             panel.Children.Add(_themeCombo);
+            panel.Children.Add(new Border { Height = 12 });
+
+            // Updates
+            panel.Children.Add(AddLabel("settings.update.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
+            var autoUpdateCheck = new CheckBox
+            {
+                Content = _i18n.T("settings.update.autoCheck"),
+                IsChecked = _draft.AutoCheckUpdates,
+                Style = Application.Current != null ? Application.Current.TryFindResource("ToggleSwitch") as Style : null
+            };
+            _labels.Add(new KeyValuePair<FrameworkElement, string>(autoUpdateCheck, "settings.update.autoCheck"));
+            autoUpdateCheck.Checked += delegate { _draft.AutoCheckUpdates = true; };
+            autoUpdateCheck.Unchecked += delegate { _draft.AutoCheckUpdates = false; };
+            panel.Children.Add(autoUpdateCheck);
+            panel.Children.Add(AddLabel("settings.update.autoCheckHint", "CaptionText", new Thickness(0, 4, 0, 0)));
             panel.Children.Add(new Border { Height = 12 });
 
             // Proxy
@@ -360,6 +376,8 @@ namespace MFG.AutoUpgrade.UI
                     }
                     else button.Content = _i18n.T(pair.Value);
                 }
+                var checkBox = pair.Key as CheckBox;
+                if (checkBox != null) checkBox.Content = _i18n.T(pair.Value);
             }
             foreach (var pair in _comboItems) pair.Key.Label = _i18n.T(pair.Value);
             foreach (var pair in _linkRuns) pair.Key.Text = _i18n.T(pair.Value);
@@ -411,6 +429,7 @@ namespace MFG.AutoUpgrade.UI
             _svc.Settings.LibraryPath = (_draft.LibraryPath ?? "").Trim();
             _svc.Settings.ProxyMode = _draft.ProxyMode;
             _svc.Settings.ManualProxy = SettingsStore.NormalizeManualProxy(_manualProxyBox.Text);
+            _svc.Settings.AutoCheckUpdates = _draft.AutoCheckUpdates;
             _svc.SaveSettings();
             _svc.RebuildHttp();
             _saved = true;
