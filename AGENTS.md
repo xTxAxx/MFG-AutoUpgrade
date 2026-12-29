@@ -23,8 +23,8 @@
 
 | 工作流 | 文件 | 做什么 |
 | --- | --- | --- |
-| build | `.github/workflows/build.yml` | `test` job：`dotnet run --project tests\MFG-AutoUpgrade.Tests\MFG-AutoUpgrade.Tests.csproj -c Release`；`build` job：`msbuild src\MFG-AutoUpgrade\MFG-AutoUpgrade.csproj /restore /p:Configuration=Release`，读取根目录 `VERSION` 校验格式，上传 artifact `MFG-AutoUpgrade`（`MFG-AutoUpgrade-v<VERSION>.zip`，压缩包内为 `MFG-AutoUpgrade/` 下的 `MFG-AutoUpgrade.exe`、`README.md`、`LICENSE`、`NOTICE.md`，要求 `bin\Release` 下无 `.exe.config` / `.pdb`，并校验 exe 的 ProductVersion 与 `VERSION` 一致）。 |
-| release | `.github/workflows/release.yml` | 输入只有 `prerelease`；版本号来自根目录 `VERSION`，校验为 `x.y.z` 且 tag `v<version>` 不存在；直接 `msbuild ... /p:Configuration=Release`（csproj 自己从 `VERSION` 取版本）；生成 GitHub Release 并上传 `MFG-AutoUpgrade-v<version>.zip`（压缩包内为 `MFG-AutoUpgrade/` 下的 `MFG-AutoUpgrade.exe`、`README.md`、`LICENSE`、`NOTICE.md`）。 |
+| build | `.github/workflows/build.yml` | `test` job：`dotnet run --project tests\MFG-AutoUpgrade.Tests\MFG-AutoUpgrade.Tests.csproj -c Release`；`build` job：`msbuild src\MFG-AutoUpgrade\MFG-AutoUpgrade.csproj /restore /p:Configuration=Release`，读取根目录 `VERSION` 校验格式，上传 artifact `MFG-AutoUpgrade-v<VERSION>`（直接上传 `artifact/` 下的 `MFG-AutoUpgrade/` 文件夹，下载得到的 zip 内即 `MFG-AutoUpgrade.exe`、`README.md`、`LICENSE`、`NOTICE.md`，不再二次套 zip；要求 `bin\Release` 下无 `.exe.config` / `.pdb`，并校验 exe 的 ProductVersion 与 `VERSION` 一致）。 |
+| release | `.github/workflows/release.yml` | 输入只有 `prerelease`；版本号来自根目录 `VERSION`，校验为 `x.y.z` 且 tag `v<version>` 不存在；直接 `msbuild ... /p:Configuration=Release`（csproj 自己从 `VERSION` 取版本）；生成 GitHub Release 并上传 `MFG-AutoUpgrade-v<version>.zip`（由 `dist\` 下的 zip 作为 Release 附件，压缩包内为 `MFG-AutoUpgrade/` 下的 `MFG-AutoUpgrade.exe`、`README.md`、`LICENSE`、`NOTICE.md`）；actions artifact 名 `MFG-AutoUpgrade-v<version>`，直接上传 `artifact/` 下的 `MFG-AutoUpgrade/` 文件夹（下载即单层 zip，不再套内层 zip）。 |
 
 项目文件要点：
 

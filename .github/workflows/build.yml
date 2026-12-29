@@ -26,6 +26,7 @@ jobs:
       - name: Build release exe
         run: msbuild src\MFG-AutoUpgrade\MFG-AutoUpgrade.csproj /restore /p:Configuration=Release
       - name: Package artifact
+        id: package
         shell: pwsh
         run: |
           $exe = "src\MFG-AutoUpgrade\bin\Release\MFG-AutoUpgrade.exe"
@@ -47,19 +48,11 @@ jobs:
             if (-not (Test-Path $src)) { throw "Required file not found: $doc" }
             Copy-Item $src (Join-Path $stage $doc)
           }
-          $zip = "artifact\MFG-AutoUpgrade-v$version.zip"
-          Compress-Archive -Path $stage -DestinationPath $zip
-          $check = "artifact\zipcheck"
-          Expand-Archive -Path $zip -DestinationPath $check -Force
-          foreach ($name in @("MFG-AutoUpgrade.exe", "README.md", "LICENSE", "NOTICE.md")) {
-            $expected = Join-Path $check "MFG-AutoUpgrade\$name"
-            if (-not (Test-Path $expected)) { throw "Unexpected archive layout in $zip (missing $name)" }
-          }
-          Get-ChildItem $check -Recurse -File | ForEach-Object { Write-Host "Archive entry: $($_.FullName.Substring((Resolve-Path $check).Path.Length + 1))" }
-          Remove-Item $check -Recurse -Force
+          Get-ChildItem artifact -Recurse -File | ForEach-Object { Write-Host "Artifact entry: $($_.FullName.Substring((Resolve-Path artifact).Path.Length + 1))" }
+          "name=MFG-AutoUpgrade-v$version" >> $env:GITHUB_OUTPUT
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MFG-AutoUpgrade
-          path: artifact/MFG-AutoUpgrade-v*.zip
+          name: ${{ steps.package.outputs.name }}
+          path: artifact/
           if-no-files-found: error
