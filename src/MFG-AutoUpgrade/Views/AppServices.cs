@@ -127,7 +127,7 @@ namespace MFG.AutoUpgrade.UI
             {
                 try { Http.Dispose(); } catch { }
             }
-            Http = new GitHubClient(Settings.ProxyMode, Settings.ManualProxy, "MFG-AutoUpgrade/" + Version);
+            Http = new GitHubClient(Settings.ProxyMode, Settings.ManualProxy, Settings.ProxyScope, "MFG-AutoUpgrade/" + Version);
         }
     }
 }

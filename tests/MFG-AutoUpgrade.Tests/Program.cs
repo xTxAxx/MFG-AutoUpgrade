@@ -38,6 +38,7 @@ namespace MFG.AutoUpgrade.Tests
             Run("Installer end-to-end for game target + restore", TestInstallerGame);
             Run("Restore unknown binary with optional snapshot", TestRestoreUnknown);
             Run("Process detector path matching", TestProcessDetector);
+            Run("OptiScaler.ini plugin reference update", TestIniReferences);
             Run("i18n resource completeness and key usage", TestI18n);
 
             Console.WriteLine();
@@ -141,6 +142,7 @@ namespace MFG.AutoUpgrade.Tests
                     RedOtterDir = @"C:\RedOtter",
                     LibraryPath = @"D:\lib.json",
                     ProxyMode = "manual",
+                    ProxyScope = "download",
                     ManualProxy = "http://127.0.0.1:7890",
                     AutoCheckUpdates = false,
                     Window = new WindowPlacement { Left = 10, Top = 20, Width = 1240, Height = 800, Maximized = false }
@@ -151,6 +153,7 @@ namespace MFG.AutoUpgrade.Tests
                 AssertEqual("midnight", loaded.Theme, "theme");
                 AssertEqual(@"C:\RedOtter", loaded.RedOtterDir, "redotter dir");
                 AssertEqual("manual", loaded.ProxyMode, "proxy mode");
+                AssertEqual("download", loaded.ProxyScope, "proxy scope round-trip");
                 Assert(!loaded.AutoCheckUpdates, "auto check updates round-trip");
                 Assert(loaded.Window != null && loaded.Window.Width == 1240, "window placement");
                 Assert(!File.ReadAllBytes(file).Take(3).SequenceEqual(new byte[] { 0xEF, 0xBB, 0xBF }), "no BOM");
@@ -158,7 +161,9 @@ namespace MFG.AutoUpgrade.Tests
                 File.WriteAllText(file, "{not json");
                 var fallback = SettingsStore.Load(file, null);
                 AssertEqual("auto", fallback.Language, "corrupt fallback");
-                Assert(fallback.AutoCheckUpdates, "auto check updates defaults to true");
+                AssertEqual("all", fallback.ProxyScope, "proxy scope defaults to all");
+                Assert(!fallback.AutoCheckUpdates, "auto check updates defaults to true");
+                AssertEqual("all", SettingsStore.NormalizeProxyScope("bogus"), "invalid proxy scope falls back to all");
                 Assert(Directory.GetFiles(dir, "settings.json.corrupt-*").Length == 1, "corrupt backup created");
 
                 Assert(SettingsStore.IsValidManualProxy("http://127.0.0.1:7890"), "valid manual proxy");
@@ -674,6 +679,14 @@ namespace MFG.AutoUpgrade.Tests
                     var wp = manual.Proxy as WebProxy;
                     Assert(manual.UseProxy && wp != null && wp.Address == new Uri("http://127.0.0.1:7890"), "manual proxy configured");
                 }
+
+                // Proxy scope routing between metadata checks and downloads
+                AssertEqual("manual", GitHubClient.EffectiveProxyMode("manual", "all", false), "all scope check uses proxy");
+                AssertEqual("manual", GitHubClient.EffectiveProxyMode("manual", "all", true), "all scope download uses proxy");
+                AssertEqual("manual", GitHubClient.EffectiveProxyMode("manual", "check", false), "check scope check uses proxy");
+                AssertEqual("direct", GitHubClient.EffectiveProxyMode("manual", "check", true), "check scope download bypasses proxy");
+                AssertEqual("direct", GitHubClient.EffectiveProxyMode("manual", "download", false), "download scope check bypasses proxy");
+                AssertEqual("manual", GitHubClient.EffectiveProxyMode("manual", "download", true), "download scope download uses proxy");
 
                 var older = MakeRelease("v1.0", false, new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
                 var draft = MakeRelease("v9.9-draft", false, new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero));
@@ -1273,6 +1286,38 @@ namespace MFG.AutoUpgrade.Tests
                 }
             }
             throw new Exception("Repository root with src/MFG-AutoUpgrade/i18n not found");
+        }
+
+        static void TestIniReferences()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "mfg-test-ini-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var ini = Path.Combine(dir, "OptiScaler.ini");
+                WriteFile(ini,
+                    "[FrameGen]\r\nFGOutput=FlipMeter\r\nFGNvngxReplacement=dlssg-to-xefg-36-by-FakeMichau\r\n" +
+                    "[Plugin.dlssg-to-xefg-36-by-FakeMichau]\r\nKey=1\r\n" +
+                    "[Plugin.MFGUnlocker-v1.8.1]\r\nFoo=bar\r\nNote=MFGUnlocker-v1.8.10\r\n");
+                var renames = new List<IniPluginRename>
+                {
+                    new IniPluginRename { OldName = "dlssg-to-xefg-36-by-FakeMichau", NewName = "dlssg-to-xefg-37-by-FakeMichau" },
+                    new IniPluginRename { OldName = "MFGUnlocker-v1.8.1", NewName = "MFGUnlocker-v1.8.2" }
+                };
+                Assert(OptiScalerIniReferences.UpdatePluginReferences(ini, renames, null), "ini references updated");
+                var text = File.ReadAllText(ini);
+                Assert(text.Contains("FGNvngxReplacement=dlssg-to-xefg-37-by-FakeMichau"), "value reference updated");
+                Assert(text.Contains("[Plugin.dlssg-to-xefg-37-by-FakeMichau]"), "provider section renamed");
+                Assert(text.Contains("[Plugin.MFGUnlocker-v1.8.2]"), "mfg section renamed");
+                Assert(text.Contains("MFGUnlocker-v1.8.10"), "similar longer name untouched");
+                Assert(!text.Contains("dlssg-to-xefg-36-by-FakeMichau"), "old provider name gone");
+                Assert(!OptiScalerIniReferences.UpdatePluginReferences(ini, renames, null), "second update has nothing to change");
+                Assert(!OptiScalerIniReferences.UpdatePluginReferences(Path.Combine(dir, "missing.ini"), renames, null), "missing ini ignored");
+            }
+            finally
+            {
+                try { FileSystemUtil.DeleteDirectory(dir); } catch { }
+            }
         }
 
         static void TestI18n()

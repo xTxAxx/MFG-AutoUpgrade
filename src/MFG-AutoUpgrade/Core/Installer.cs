@@ -386,7 +386,7 @@ namespace MFG.AutoUpgrade.Core
 
         // ----------------------------------------------------------------- execution
 
-        public async Task<InstallOutcome> ExecuteAsync(InstallPlan plan, ICollection<string> approvedPaths, IProgress<InstallProgress> progress, CancellationToken ct)
+        public async Task<InstallOutcome> ExecuteAsync(InstallPlan plan, ICollection<string> approvedPaths, IProgress<InstallProgress> progress, CancellationToken ct, bool updateIniReferences = false)
         {
             var outcome = new InstallOutcome();
             var approved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -450,7 +450,50 @@ namespace MFG.AutoUpgrade.Core
                 }
                 outcome.Results.Add(result);
             }
+            if (updateIniReferences)
+            {
+                try { UpdateIniPluginReferences(plan, approved, outcome); }
+                catch (Exception ex)
+                {
+                    if (_log != null) _log.Warn("OptiScaler.ini reference update failed: " + ex.Message);
+                }
+            }
             return outcome;
+        }
+
+        void UpdateIniPluginReferences(InstallPlan plan, HashSet<string> approved, InstallOutcome outcome)
+        {
+            if (plan == null || plan.Target == null || string.IsNullOrEmpty(plan.Target.Root)) return;
+            var renames = new List<IniPluginRename>();
+            foreach (var comp in plan.Components)
+            {
+                if (comp.ErrorKey != null || comp.Action != "install") continue;
+                if (comp.ComponentKey == ComponentKeys.OptiCompanion) continue;
+                bool installed = false;
+                foreach (var r in outcome.Results)
+                {
+                    if (r != null && r.Success && string.Equals(r.ComponentKey, comp.ComponentKey, StringComparison.OrdinalIgnoreCase)) { installed = true; break; }
+                }
+                if (!installed) continue;
+                if (string.IsNullOrEmpty(comp.TargetPath)) continue;
+                string newName = comp.ComponentKey == ComponentKeys.MfgUnlocker
+                    ? Path.GetFileNameWithoutExtension(Path.GetFileName(comp.TargetPath))
+                    : Path.GetFileName(comp.TargetPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (string.IsNullOrEmpty(newName)) continue;
+                foreach (var conflict in comp.Conflicts)
+                {
+                    if (conflict == null || string.IsNullOrEmpty(conflict.Path)) continue;
+                    if (!approved.Contains(conflict.Path)) continue;
+                    string oldName = conflict.IsDirectory
+                        ? Path.GetFileName(conflict.Path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+                        : Path.GetFileNameWithoutExtension(Path.GetFileName(conflict.Path));
+                    if (string.IsNullOrEmpty(oldName)) continue;
+                    renames.Add(new IniPluginRename { OldName = oldName, NewName = newName });
+                }
+            }
+            if (renames.Count == 0) return;
+            var iniPath = Path.Combine(plan.Target.Root, "OptiScaler.ini");
+            OptiScalerIniReferences.UpdatePluginReferences(iniPath, renames, _log);
         }
 
         async Task DownloadAndReportAsync(ComponentDefinition def, PlannedComponent comp, IProgress<InstallProgress> progress, CancellationToken ct)

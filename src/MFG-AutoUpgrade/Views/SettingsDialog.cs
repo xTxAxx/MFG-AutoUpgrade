@@ -27,6 +27,7 @@ namespace MFG.AutoUpgrade.UI
         ComboBox _languageCombo;
         ComboBox _themeCombo;
         ComboBox _proxyCombo;
+        ComboBox _proxyScopeCombo;
         TextBox _manualProxyBox;
         TextBlock _libraryPathText;
         Button _libraryResetButton;
@@ -72,6 +73,7 @@ namespace MFG.AutoUpgrade.UI
                 RedOtterDir = s.RedOtterDir,
                 LibraryPath = s.LibraryPath,
                 ProxyMode = s.ProxyMode,
+                ProxyScope = s.ProxyScope,
                 ManualProxy = s.ManualProxy,
                 AutoCheckUpdates = s.AutoCheckUpdates,
                 Window = s.Window
@@ -204,16 +206,21 @@ namespace MFG.AutoUpgrade.UI
 
             // Updates
             panel.Children.Add(AddLabel("settings.update.heading", "SectionTitleText", new Thickness(0, 0, 0, 6)));
+            var autoUpdateRow = new StackPanel { Orientation = Orientation.Horizontal };
             var autoUpdateCheck = new CheckBox
             {
-                Content = _i18n.T("settings.update.autoCheck"),
                 IsChecked = _draft.AutoCheckUpdates,
-                Style = Application.Current != null ? Application.Current.TryFindResource("ToggleSwitch") as Style : null
+                Style = Application.Current != null ? Application.Current.TryFindResource("ToggleSwitch") as Style : null,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center
             };
-            _labels.Add(new KeyValuePair<FrameworkElement, string>(autoUpdateCheck, "settings.update.autoCheck"));
             autoUpdateCheck.Checked += delegate { _draft.AutoCheckUpdates = true; };
             autoUpdateCheck.Unchecked += delegate { _draft.AutoCheckUpdates = false; };
-            panel.Children.Add(autoUpdateCheck);
+            autoUpdateRow.Children.Add(autoUpdateCheck);
+            var autoUpdateLabel = AddLabel("settings.update.autoCheck", "BodyText");
+            autoUpdateLabel.VerticalAlignment = VerticalAlignment.Center;
+            autoUpdateRow.Children.Add(autoUpdateLabel);
+            panel.Children.Add(autoUpdateRow);
             panel.Children.Add(new Border { Height = 12 });
 
             // Proxy
@@ -230,7 +237,20 @@ namespace MFG.AutoUpgrade.UI
                 if (_manualProxyBox != null) _manualProxyBox.IsEnabled = value == "manual";
             };
             panel.Children.Add(_proxyCombo);
-            var proxyRow = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var scopeLabel = AddLabel("settings.proxy.scopeLabel", "CaptionText", new Thickness(0, 10, 0, 4));
+            panel.Children.Add(scopeLabel);
+            _proxyScopeCombo = MakeCombo();
+            AddComboItem(_proxyScopeCombo, "all", "settings.proxy.scope.all");
+            AddComboItem(_proxyScopeCombo, "check", "settings.proxy.scope.check");
+            AddComboItem(_proxyScopeCombo, "download", "settings.proxy.scope.download");
+            _proxyScopeCombo.SelectionChanged += delegate
+            {
+                var value = SelectedValue(_proxyScopeCombo);
+                if (value == null) return;
+                _draft.ProxyScope = value;
+            };
+            panel.Children.Add(_proxyScopeCombo);
+            var proxyRow = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
             var proxyHint = Dialogs.Label(_i18n.T("settings.proxy.manualLabel"), "CaptionText");
             _labels.Add(new KeyValuePair<FrameworkElement, string>(proxyHint, "settings.proxy.manualLabel"));
             proxyHint.VerticalAlignment = VerticalAlignment.Center;
@@ -292,6 +312,7 @@ namespace MFG.AutoUpgrade.UI
             SelectByValue(_languageCombo, _draft.Language);
             SelectByValue(_themeCombo, _draft.Theme);
             SelectByValue(_proxyCombo, _draft.ProxyMode);
+            SelectByValue(_proxyScopeCombo, _draft.ProxyScope);
             _manualProxyBox.IsEnabled = _draft.ProxyMode == "manual";
 
             var cancel = Dialogs.MakeButton(_i18n.T("dialog.cancel"), false);
@@ -427,6 +448,7 @@ namespace MFG.AutoUpgrade.UI
             _svc.Settings.RedOtterDir = (_draft.RedOtterDir ?? "").Trim();
             _svc.Settings.LibraryPath = (_draft.LibraryPath ?? "").Trim();
             _svc.Settings.ProxyMode = _draft.ProxyMode;
+            _svc.Settings.ProxyScope = _draft.ProxyScope;
             _svc.Settings.ManualProxy = SettingsStore.NormalizeManualProxy(_manualProxyBox.Text);
             _svc.Settings.AutoCheckUpdates = _draft.AutoCheckUpdates;
             _svc.SaveSettings();

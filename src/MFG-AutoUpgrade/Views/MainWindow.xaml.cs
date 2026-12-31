@@ -1798,13 +1798,13 @@ namespace MFG.AutoUpgrade.UI
                         Dialogs.ShowMessage(this, T("install.failedTitle"), msg, true);
                         return;
                     }
-                    HashSet<string> approved = null;
+                    ConflictDialogResult conflictResult = null;
                     if (plan.HasConflicts)
                     {
-                        approved = Dialogs.ShowConflictDialog(this, plan, _t);
-                        if (approved == null) return; // cancelled: nothing written
+                        conflictResult = Dialogs.ShowConflictDialog(this, plan, _t);
+                        if (conflictResult == null) return; // cancelled: nothing written
                     }
-                    await RunInstallAsync(plan, approved);
+                    await RunInstallAsync(plan, conflictResult != null ? conflictResult.ApprovedPaths : null, conflictResult != null && conflictResult.UpdateIniPlugins);
                     return;
                 }
             }
@@ -1840,7 +1840,7 @@ namespace MFG.AutoUpgrade.UI
             });
         }
 
-        async Task RunInstallAsync(InstallPlan plan, HashSet<string> approved)
+        async Task RunInstallAsync(InstallPlan plan, HashSet<string> approved, bool updateIniPlugins)
         {
             _busy = true;
             _opCts = new CancellationTokenSource();
@@ -1853,7 +1853,7 @@ namespace MFG.AutoUpgrade.UI
                 var installer = new Installer(_svc.Http, _svc.Paths, _svc.State, _svc.Log);
                 var outcome = await Task.Run(async delegate
                 {
-                    return await installer.ExecuteAsync(plan, approved, progress, cts.Token);
+                    return await installer.ExecuteAsync(plan, approved, progress, cts.Token, updateIniPlugins);
                 });
                 _busy = false;
                 ShowInstallResults(outcome);

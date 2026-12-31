@@ -51,22 +51,45 @@ namespace MFG.AutoUpgrade.Core
 
     public class GitHubClient : IDisposable
     {
-        readonly HttpClient _http;
+        readonly HttpClient _httpCheck;
+        readonly HttpClient _httpDownload;
         readonly string _proxyMode;
         readonly string _userAgent;
         public const int MaxAttempts = 3;
 
         public GitHubClient(string proxyMode, string manualProxy, string userAgent)
-            : this(CreateHandler(proxyMode, manualProxy), proxyMode, userAgent)
+            : this(proxyMode, manualProxy, "all", userAgent)
         {
+        }
+
+        public GitHubClient(string proxyMode, string manualProxy, string proxyScope, string userAgent)
+        {
+            _proxyMode = string.IsNullOrEmpty(proxyMode) ? "direct" : proxyMode;
+            _userAgent = string.IsNullOrEmpty(userAgent) ? "MFG-AutoUpgrade" : userAgent;
+            var checkMode = EffectiveProxyMode(_proxyMode, proxyScope, false);
+            var downloadMode = EffectiveProxyMode(_proxyMode, proxyScope, true);
+            _httpCheck = new HttpClient(CreateHandler(checkMode, manualProxy), true);
+            _httpCheck.Timeout = TimeSpan.FromSeconds(100);
+            _httpDownload = new HttpClient(CreateHandler(downloadMode, manualProxy), true);
+            _httpDownload.Timeout = TimeSpan.FromSeconds(100);
         }
 
         public GitHubClient(HttpMessageHandler handler, string proxyMode, string userAgent)
         {
             _proxyMode = string.IsNullOrEmpty(proxyMode) ? "direct" : proxyMode;
             _userAgent = string.IsNullOrEmpty(userAgent) ? "MFG-AutoUpgrade" : userAgent;
-            _http = new HttpClient(handler ?? new HttpClientHandler(), true);
-            _http.Timeout = TimeSpan.FromSeconds(100);
+            _httpCheck = new HttpClient(handler ?? new HttpClientHandler(), true);
+            _httpCheck.Timeout = TimeSpan.FromSeconds(100);
+            _httpDownload = _httpCheck;
+        }
+
+        public static string EffectiveProxyMode(string proxyMode, string proxyScope, bool forDownload)
+        {
+            var mode = string.IsNullOrEmpty(proxyMode) ? "direct" : proxyMode;
+            var scope = SettingsStore.NormalizeProxyScope(proxyScope);
+            if (scope == "check") return forDownload ? "direct" : mode;
+            if (scope == "download") return forDownload ? mode : "direct";
+            return mode;
         }
 
         public static HttpClientHandler CreateHandler(string proxyMode, string manualProxy)
@@ -115,7 +138,7 @@ namespace MFG.AutoUpgrade.Core
 
         async Task<string> GetStringAsync(string url, string accept, CancellationToken ct)
         {
-            using (var response = await SendAsync(delegate
+            using (var response = await SendAsync(_httpCheck, delegate
             {
                 var request = new HttpRequestMessage(HttpMethod.Get, url);
                 request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
@@ -126,7 +149,7 @@ namespace MFG.AutoUpgrade.Core
             }
         }
 
-        async Task<HttpResponseMessage> SendAsync(Func<HttpRequestMessage> requestFactory, HttpCompletionOption option, CancellationToken ct)
+        async Task<HttpResponseMessage> SendAsync(HttpClient http, Func<HttpRequestMessage> requestFactory, HttpCompletionOption option, CancellationToken ct)
         {
             Exception last = null;
             for (int attempt = 1; attempt <= MaxAttempts; attempt++)
@@ -137,7 +160,7 @@ namespace MFG.AutoUpgrade.Core
                 {
                     var request = requestFactory();
                     request.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
-                    response = await _http.SendAsync(request, option, ct).ConfigureAwait(false);
+                    response = await http.SendAsync(request, option, ct).ConfigureAwait(false);
                     if (response.IsSuccessStatusCode) return response;
                     var code = (int)response.StatusCode;
                     var reason = response.ReasonPhrase ?? "";
@@ -226,7 +249,7 @@ namespace MFG.AutoUpgrade.Core
 
         async Task DownloadToFileAsync(string url, string destinationPath, string assetName, IProgress<DownloadProgress> progress, CancellationToken ct)
         {
-            using (var response = await SendAsync(delegate
+            using (var response = await SendAsync(_httpDownload, delegate
             {
                 var request = new HttpRequestMessage(HttpMethod.Get, url);
                 request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
@@ -256,7 +279,11 @@ namespace MFG.AutoUpgrade.Core
 
         public void Dispose()
         {
-            _http.Dispose();
+            try { _httpCheck.Dispose(); } catch { }
+            if (!ReferenceEquals(_httpCheck, _httpDownload))
+            {
+                try { _httpDownload.Dispose(); } catch { }
+            }
         }
     }
 }

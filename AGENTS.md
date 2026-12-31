@@ -10,7 +10,7 @@
   - 目标的 `CustomDir`（dlssg-to-xefg / XeFG-ACO provider 文件夹）；
   - 目标的 OptiScaler 本体 `OptiBinaryPath`（仅"配套 OptiScaler"功能）；
   - 程序自己的 data 目录（见第 5 节）。
-- **绝不**读取、信任或修改 `OptiScaler.ini`；**绝不**修改 `library.json`、`amd-presr-install.txt`、其他插件（如 `CameraFilters.asi`、`OptiPatcher.asi`）、无关 provider 目录、MFG Unlocker 运行目录、游戏安装记录。
+- **涉及 `OptiScaler.ini`**：默认不读取、信任或修改它；新增需要读取或修改 `OptiScaler.ini` 的功能前必须先询问用户并取得明确同意（已获同意的一项：在覆盖安装确认弹窗勾选“如果当前 OptiScaler.ini 中使用了上述插件，更新为同插件最新版本。”时，读取 `OptiScaler.ini` 并把被替换旧插件的名称引用改为新装插件名称；还原流程仍不碰它）。**绝不**修改 `library.json`、`amd-presr-install.txt`、其他插件（如 `CameraFilters.asi`、`OptiPatcher.asi`）、无关 provider 目录、MFG Unlocker 运行目录、游戏安装记录。
 - **只操作已通过 RedOtter 以 `installMode=optiscaler` 安装的目标**；其他游戏只允许只读展示原因。
 - **仅 AMD**：不安装 RTX 专属文件。MFG Unlocker 的 zip 里只提取 `MFGUnlocker.dll`，其余文件（含 RTX 专用说明/文件）一律不落地。
 - **本机不编译、不测试**：用户环境没有构建/测试工具链。不要运行 `dotnet build` / `msbuild` / 测试程序；唯一验证途径是在 GitHub 上手动触发 Actions（第二节）。改完要如实说明"未编译，需要触发 Actions 验证"。
@@ -57,6 +57,7 @@ src/MFG-AutoUpgrade/
     PeUtil.cs                  MZ / x64 PE 校验、文件版本号
     AdminHelper.cs             管理员判断、UAC 重启
     ErrorKeys.cs               异常 → i18n key 映射
+    IniReferences.cs           覆盖安装后更新 OptiScaler.ini 中旧插件名称引用（仅确认弹窗开关触发）
     ExternalLinks.cs           项目 / RedOtter / 各仓库 URL，打开链接与文件夹
   Themes/
     Theme.cs                   4 套配色 + auto + Mica + NativeFrame（DWM 深色标题栏/圆角）
@@ -68,7 +69,7 @@ src/MFG-AutoUpgrade/
     FilePicker.cs              RedOtterPicker（选 RedOtter.exe）、LibraryFilePicker（选 library.json）
     SettingsDialog.cs          设置对话框（草稿 + 实时预览）
   i18n/zh-CN.json, en-US.json  嵌入式语言资源
-tests/MFG-AutoUpgrade.Tests/Program.cs    15 个沙盒/集成测试
+tests/MFG-AutoUpgrade.Tests/Program.cs    16 个沙盒/集成测试
 ```
 
 ## 4. 核心概念与不变量
@@ -184,8 +185,8 @@ tests/MFG-AutoUpgrade.Tests/Program.cs    15 个沙盒/集成测试
 
 ## 8. 测试
 
-- 入口 `tests/MFG-AutoUpgrade.Tests/Program.cs`，15 个用例：
-  `Settings`、`State`、`RedOtterValidation`、`Library`、`GameResolution`、`NamingAndAssets`、`TargetInspection`、`ZipSafety`、`GitHubClient`（含 `MockHandler` 模拟 HTTP）、`InstallerRedOtter`、`OptionalConflictsKept`、`InstallerGame`、`RestoreUnknown`、`ProcessDetector`、`I18n`。
+- 入口 `tests/MFG-AutoUpgrade.Tests/Program.cs`，16 个用例：
+  `Settings`、`State`、`RedOtterValidation`、`Library`、`GameResolution`、`NamingAndAssets`、`TargetInspection`、`ZipSafety`、`GitHubClient`（含 `MockHandler` 模拟 HTTP）、`InstallerRedOtter`、`OptionalConflictsKept`、`InstallerGame`、`RestoreUnknown`、`ProcessDetector`、`IniReferences`、`I18n`。
 - 测试内自带 `Sandbox`（临时目录 + `AppPaths` + `StateStore`）与 `FakeAssets`（构造 zip/PE 资产并用 `MockHandler` 提供下载），所有测试不访问网络、不改真实游戏目录。新增 Core 行为时照这两个 helper 的方式补用例。
 - 修改以下内容时**必须**同步改测试：组件资产选择/命名正则、目标解析与 `amd-presr-install.txt` 解析、安装冲突与还原动作、官方/配套二进制识别、zip 安全限制、i18n 规则。
 
@@ -222,6 +223,6 @@ tests/MFG-AutoUpgrade.Tests/Program.cs    15 个沙盒/集成测试
 - [ ] 新代码是 C# 7.3 语法，`Core/` 下没有引用 WPF / `System.Windows`。
 - [ ] 新增或修改的文案在 `zh-CN.json` 与 `en-US.json` 两份都有，占位符数量一致。
 - [ ] 涉及 4.2–4.5 行为的改动有对应测试更新。
-- [ ] 没有改 `OptiScaler.ini`、`library.json`、`amd-presr-install.txt` 相关的读写边界。
+- [ ] 没有未经用户明确同意改动 `OptiScaler.ini` 相关的读写边界（当前已同意的只有覆盖安装弹窗开关发起的旧插件名称引用更新）。
 - [ ] 没有提交 `release/`、`log/`、`data/`、`.workbuddy/`，没有擅自 push / 打 tag / 改版本号。
 - [ ] 回复中说明"本机未编译，需手动触发 GitHub Actions（`build` 或 `release`）验证"。

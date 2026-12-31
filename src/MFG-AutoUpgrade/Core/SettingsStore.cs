@@ -21,6 +21,7 @@ namespace MFG.AutoUpgrade.Core
         public string RedOtterDir = "";
         public string LibraryPath = "";
         public string ProxyMode = "direct";
+        public string ProxyScope = "all";
         public string ManualProxy = "http://127.0.0.1:7890";
         public bool AutoCheckUpdates = true;
         public WindowPlacement Window;
@@ -49,6 +50,7 @@ namespace MFG.AutoUpgrade.Core
                 data.RedOtterDir = (Json.GetString(obj, "redOtterDir") ?? string.Empty).Trim();
                 data.LibraryPath = (Json.GetString(obj, "libraryPath") ?? string.Empty).Trim();
                 data.ProxyMode = NormalizeProxyMode(Json.GetString(obj, "proxyMode"));
+                data.ProxyScope = NormalizeProxyScope(Json.GetString(obj, "proxyScope"));
                 var manual = (Json.GetString(obj, "manualProxy") ?? string.Empty).Trim();
                 data.ManualProxy = manual.Length > 0 ? manual : DefaultManualProxy;
                 data.AutoCheckUpdates = Json.GetBool(obj, "autoCheckUpdates", true);
@@ -91,6 +93,7 @@ namespace MFG.AutoUpgrade.Core
                 obj["redOtterDir"] = data.RedOtterDir ?? string.Empty;
                 obj["libraryPath"] = data.LibraryPath ?? string.Empty;
                 obj["proxyMode"] = NormalizeProxyMode(data.ProxyMode);
+                obj["proxyScope"] = NormalizeProxyScope(data.ProxyScope);
                 obj["manualProxy"] = string.IsNullOrWhiteSpace(data.ManualProxy) ? DefaultManualProxy : data.ManualProxy.Trim();
                 obj["autoCheckUpdates"] = data.AutoCheckUpdates;
                 if (data.Window != null)
@@ -139,6 +142,12 @@ namespace MFG.AutoUpgrade.Core
         {
             if (value == "system" || value == "manual" || value == "direct") return value;
             return "direct";
+        }
+
+        public static string NormalizeProxyScope(string value)
+        {
+            if (value == "check" || value == "download" || value == "all") return value;
+            return "all";
         }
 
         public static string NormalizeManualProxy(string value)

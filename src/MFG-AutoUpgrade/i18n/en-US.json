@@ -205,6 +205,10 @@
   "settings.proxy.direct": "Direct",
   "settings.proxy.system": "Use system proxy",
   "settings.proxy.manual": "Manual proxy",
+  "settings.proxy.scopeLabel": "Proxy scope",
+  "settings.proxy.scope.all": "All",
+  "settings.proxy.scope.check": "Checks only",
+  "settings.proxy.scope.download": "Downloads only",
   "settings.proxy.manualLabel": "Proxy address",
   "settings.proxy.invalidTitle": "Invalid proxy address",
   "settings.proxy.invalidMessage": "Enter a proxy address starting with http:// or https://, such as http://127.0.0.1:7890.",
@@ -249,6 +253,7 @@
   "dialog.conflict.keptContinue": "Install anyway",
   "dialog.conflict.keptBack": "Go back",
   "dialog.conflict.replaceBinary": "OptiScaler binary will be replaced (current: {0}, new: {1})",
+  "dialog.conflict.updateIni": "If the current OptiScaler.ini uses the plugins above, update them to the latest version of the same plugin.",
   "companion.replaceWarning": "Companion OptiScaler replaces the selected OptiScaler binary. The official build is backed up first. Updating or reinstalling through RedOtter later may overwrite it again.",
 
   "error.detail": "({0}; proxy: {1})",

@@ -16,6 +16,12 @@ namespace MFG.AutoUpgrade.UI
         public bool UseOptionalSnapshot;
     }
 
+    public class ConflictDialogResult
+    {
+        public HashSet<string> ApprovedPaths;
+        public bool UpdateIniPlugins;
+    }
+
     public class ResultRow
     {
         public string Label = "";
@@ -234,7 +240,7 @@ namespace MFG.AutoUpgrade.UI
 
         // ------------------------------------------------------------------ conflict confirm
 
-        public static HashSet<string> ShowConflictDialog(Window owner, InstallPlan plan, I18n i18n)
+        public static ConflictDialogResult ShowConflictDialog(Window owner, InstallPlan plan, I18n i18n)
         {
             var window = CreateWindow(owner, i18n.T("dialog.conflict.title"), 680);
             var panel = new StackPanel { Margin = new Thickness(20, 16, 20, 16) };
@@ -324,7 +330,26 @@ namespace MFG.AutoUpgrade.UI
                 panel.Children.Add(card);
             }
 
-            var result = (HashSet<string>)null;
+            // Only game targets have a game-root OptiScaler.ini; hide the option for the RedOtter folder target.
+            CheckBox updateIniToggle = null;
+            if (plan.Target != null && string.Equals(plan.Target.Kind, "game", StringComparison.OrdinalIgnoreCase))
+            {
+                var updateIniRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 4) };
+                updateIniToggle = new CheckBox
+                {
+                    IsChecked = false,
+                    Style = Application.Current != null ? Application.Current.TryFindResource("ToggleSwitch") as Style : null,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                updateIniRow.Children.Add(updateIniToggle);
+                var updateIniLabel = Label(i18n.T("dialog.conflict.updateIni"), "BodyText");
+                updateIniLabel.VerticalAlignment = VerticalAlignment.Center;
+                updateIniRow.Children.Add(updateIniLabel);
+                panel.Children.Add(updateIniRow);
+            }
+
+            ConflictDialogResult result = null;
             var cancel = MakeButton(i18n.T("dialog.cancel"), false);
             cancel.Click += delegate { window.Close(); };
             var confirm = MakeButton(i18n.T("dialog.conflict.confirm"), true, 130);
@@ -347,7 +372,7 @@ namespace MFG.AutoUpgrade.UI
                 {
                     if (pair.Key.IsChecked == true) set.Add(pair.Value);
                 }
-                result = set;
+                result = new ConflictDialogResult { ApprovedPaths = set, UpdateIniPlugins = updateIniToggle != null && updateIniToggle.IsChecked == true };
                 window.Close();
             };
             SetContent(window, panel, MakeFooter(cancel, confirm));
