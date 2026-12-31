@@ -1348,7 +1348,7 @@ namespace MFG.AutoUpgrade.UI
         {
             var hint = new TextBlock
             {
-                FontSize = 11.5,
+                FontSize = 12,
                 Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 Visibility = Visibility.Collapsed
@@ -1451,9 +1451,9 @@ namespace MFG.AutoUpgrade.UI
             }
             hint.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             if (!show) return;
-            var arrow = new Run(" → ");
+            var arrow = new Run("→");
             arrow.SetResourceReference(TextElement.ForegroundProperty, "ThemeMuted");
-            var label = new Run(T("update.availableHint", latest.Tag));
+            var label = new Run("\u00A0" + T("update.availableHint", latest.Tag));
             label.SetResourceReference(TextElement.ForegroundProperty, "ThemeAccentText");
             hint.Inlines.Clear();
             hint.Inlines.Add(arrow);
