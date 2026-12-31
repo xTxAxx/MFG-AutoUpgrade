@@ -200,7 +200,7 @@
   "settings.language.heading": "语言",
   "settings.theme.heading": "主题",
   "settings.update.heading": "更新",
-  "settings.update.autoCheck": "启动检测软件与多帧生成插件更新",
+  "settings.update.autoCheck": "启动软件时检测软件与多帧生成插件更新",
   "settings.proxy.heading": "网络与代理",
   "settings.proxy.direct": "直连",
   "settings.proxy.system": "跟随系统代理",
