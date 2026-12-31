@@ -1415,16 +1415,34 @@ namespace MFG.AutoUpgrade.UI
             return warn;
         }
 
+        // Three-column row grid: switch | text column | version dropdown, each vertically centered on the whole row.
+        static Grid CreateRowGrid()
+        {
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            return grid;
+        }
+
+        static void AddRowCells(Grid grid, UIElement check, UIElement info, UIElement combo)
+        {
+            Grid.SetColumn(check, 0);
+            grid.Children.Add(check);
+            Grid.SetColumn(info, 1);
+            grid.Children.Add(info);
+            Grid.SetColumn(combo, 2);
+            grid.Children.Add(combo);
+        }
+
         StackPanel BuildPluginRow(InstallTarget target, TargetScan scan, ComponentDefinition def)
         {
             var row = new StackPanel { Margin = new Thickness(0, 12, 0, 12) };
-            var line = new DockPanel();
+            var line = CreateRowGrid();
 
             var combo = new ComboBox { Width = 240, Height = 32, VerticalAlignment = VerticalAlignment.Center };
             ComboWheel.Disable(combo);
             FillReleaseCombo(combo, def.Key, target.Key, null);
-            DockPanel.SetDock(combo, Dock.Right);
-            line.Children.Add(combo);
 
             var check = new CheckBox
             {
@@ -1432,8 +1450,6 @@ namespace MFG.AutoUpgrade.UI
                 VerticalAlignment = VerticalAlignment.Center
             };
             check.IsChecked = IsInstalledRecognized(scan, def.Key);
-            DockPanel.SetDock(check, Dock.Left);
-            line.Children.Add(check);
 
             var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
             var nameRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -1448,7 +1464,7 @@ namespace MFG.AutoUpgrade.UI
             info.Children.Add(status);
             var warn = CreateWarnLine();
             info.Children.Add(warn);
-            line.Children.Add(info);
+            AddRowCells(line, check, info, combo);
             row.Children.Add(line);
 
             var key = target.Key + "|" + def.Key;
@@ -1587,18 +1603,16 @@ namespace MFG.AutoUpgrade.UI
 
         Border BuildCompanionRow(InstallTarget target, TargetScan scan)
         {
-            var group = new Border { Margin = new Thickness(20, 0, 0, 0), Padding = new Thickness(14, 0, 0, 0), BorderThickness = new Thickness(2, 0, 0, 0) };
+            var group = new Border { Margin = new Thickness(20, 0, 0, 12), Padding = new Thickness(14, 0, 0, 0), BorderThickness = new Thickness(2, 0, 0, 0) };
             group.SetResourceReference(Border.BorderBrushProperty, "ThemeAccentBorder");
             _companionGroup = group;
 
             var stack = new StackPanel();
 
-            var line = new DockPanel();
+            var line = CreateRowGrid();
             _companionCombo = new ComboBox { Width = 240, Height = 32, VerticalAlignment = VerticalAlignment.Center };
             ComboWheel.Disable(_companionCombo);
             FillReleaseCombo(_companionCombo, ComponentKeys.OptiCompanion, target.Key, null);
-            DockPanel.SetDock(_companionCombo, Dock.Right);
-            line.Children.Add(_companionCombo);
 
             _companionCheck = new CheckBox
             {
@@ -1607,8 +1621,6 @@ namespace MFG.AutoUpgrade.UI
             };
             _companionCheck.IsChecked = IsInstalledRecognized(scan, ComponentKeys.OptiCompanion);
             _companionWanted = _companionCheck.IsChecked == true;
-            DockPanel.SetDock(_companionCheck, Dock.Left);
-            line.Children.Add(_companionCheck);
 
             var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
             var nameRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -1623,21 +1635,21 @@ namespace MFG.AutoUpgrade.UI
             nameRow.Children.Add(badge);
             info.Children.Add(nameRow);
 
-            _companionStatus = CreateStatusLine();
-            info.Children.Add(_companionStatus);
-            _companionWarn = CreateWarnLine();
-            info.Children.Add(_companionWarn);
-            line.Children.Add(info);
-            stack.Children.Add(line);
-
-            var footnote = Lbl("", "FaintText", new Thickness(0, 0, 0, 12));
-            footnote.Inlines.Add(new Run(T("install.companion.hint")));
+            var hint = Lbl("", "FaintText", new Thickness(0, 3, 0, 0));
+            hint.Inlines.Add(new Run(T("install.companion.hint")));
             var learnMore = new Hyperlink(new Run(T("install.companion.learnMore")));
             var linkStyle = Application.Current.TryFindResource("StandaloneLink") as Style;
             if (linkStyle != null) learnMore.Style = linkStyle;
             learnMore.Click += OnCompanionLearnMoreClick;
-            footnote.Inlines.Add(learnMore);
-            stack.Children.Add(footnote);
+            hint.Inlines.Add(learnMore);
+            info.Children.Add(hint);
+
+            _companionStatus = CreateStatusLine();
+            info.Children.Add(_companionStatus);
+            _companionWarn = CreateWarnLine();
+            info.Children.Add(_companionWarn);
+            AddRowCells(line, _companionCheck, info, _companionCombo);
+            stack.Children.Add(line);
 
             _companionCheck.Checked += delegate { OnCompanionCheckChanged(); };
             _companionCheck.Unchecked += delegate { OnCompanionCheckChanged(); };
