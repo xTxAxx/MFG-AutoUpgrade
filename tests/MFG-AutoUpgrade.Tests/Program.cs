@@ -162,7 +162,7 @@ namespace MFG.AutoUpgrade.Tests
                 var fallback = SettingsStore.Load(file, null);
                 AssertEqual("auto", fallback.Language, "corrupt fallback");
                 AssertEqual("all", fallback.ProxyScope, "proxy scope defaults to all");
-                Assert(!fallback.AutoCheckUpdates, "auto check updates defaults to true");
+                Assert(fallback.AutoCheckUpdates, "auto check updates defaults to true");
                 AssertEqual("all", SettingsStore.NormalizeProxyScope("bogus"), "invalid proxy scope falls back to all");
                 Assert(Directory.GetFiles(dir, "settings.json.corrupt-*").Length == 1, "corrupt backup created");
 
@@ -1313,6 +1313,19 @@ namespace MFG.AutoUpgrade.Tests
                 Assert(!text.Contains("dlssg-to-xefg-36-by-FakeMichau"), "old provider name gone");
                 Assert(!OptiScalerIniReferences.UpdatePluginReferences(ini, renames, null), "second update has nothing to change");
                 Assert(!OptiScalerIniReferences.UpdatePluginReferences(Path.Combine(dir, "missing.ini"), renames, null), "missing ini ignored");
+
+                // Downgrade: references to the newer installed version also move to the older newly installed version.
+                var downgradeIni = Path.Combine(dir, "OptiScaler-down.ini");
+                WriteFile(downgradeIni, "[Plugin.MFGUnlocker-v1.8.2]\r\nFGNvngxReplacement=dlssg-to-xefg-37-by-FakeMichau\r\n");
+                var downgrades = new List<IniPluginRename>
+                {
+                    new IniPluginRename { OldName = "MFGUnlocker-v1.8.2", NewName = "MFGUnlocker-v1.8.1" },
+                    new IniPluginRename { OldName = "dlssg-to-xefg-37-by-FakeMichau", NewName = "dlssg-to-xefg-36-by-FakeMichau" }
+                };
+                Assert(OptiScalerIniReferences.UpdatePluginReferences(downgradeIni, downgrades, null), "downgrade references updated");
+                var downText = File.ReadAllText(downgradeIni);
+                Assert(downText.Contains("[Plugin.MFGUnlocker-v1.8.1]"), "mfg downgrade section renamed");
+                Assert(downText.Contains("FGNvngxReplacement=dlssg-to-xefg-36-by-FakeMichau"), "provider downgrade value updated");
             }
             finally
             {

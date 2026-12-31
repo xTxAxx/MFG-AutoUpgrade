@@ -10,7 +10,7 @@
   - 目标的 `CustomDir`（dlssg-to-xefg / XeFG-ACO provider 文件夹）；
   - 目标的 OptiScaler 本体 `OptiBinaryPath`（仅"配套 OptiScaler"功能）；
   - 程序自己的 data 目录（见第 5 节）。
-- **涉及 `OptiScaler.ini`**：默认不读取、信任或修改它；新增需要读取或修改 `OptiScaler.ini` 的功能前必须先询问用户并取得明确同意（已获同意的一项：在覆盖安装确认弹窗勾选“如果当前 OptiScaler.ini 中使用了上述插件，更新为同插件最新版本。”时，读取 `OptiScaler.ini` 并把被替换旧插件的名称引用改为新装插件名称；还原流程仍不碰它）。**绝不**修改 `library.json`、`amd-presr-install.txt`、其他插件（如 `CameraFilters.asi`、`OptiPatcher.asi`）、无关 provider 目录、MFG Unlocker 运行目录、游戏安装记录。
+- **涉及 `OptiScaler.ini`**：默认不读取、信任或修改它；新增需要读取或修改 `OptiScaler.ini` 的功能前必须先询问用户并取得明确同意（已获同意的一项：在覆盖安装确认弹窗勾选“如果当前 OptiScaler.ini 中使用了上述插件，更新为同插件新安装版本。”时，读取 `OptiScaler.ini` 并把被替换旧插件的名称引用改为新装插件名称；还原流程仍不碰它）。**绝不**修改 `library.json`、`amd-presr-install.txt`、其他插件（如 `CameraFilters.asi`、`OptiPatcher.asi`）、无关 provider 目录、MFG Unlocker 运行目录、游戏安装记录。
 - **只操作已通过 RedOtter 以 `installMode=optiscaler` 安装的目标**；其他游戏只允许只读展示原因。
 - **仅 AMD**：不安装 RTX 专属文件。MFG Unlocker 的 zip 里只提取 `MFGUnlocker.dll`，其余文件（含 RTX 专用说明/文件）一律不落地。
 - **本机不编译、不测试**：用户环境没有构建/测试工具链。不要运行 `dotnet build` / `msbuild` / 测试程序；唯一验证途径是在 GitHub 上手动触发 Actions（第二节）。改完要如实说明"未编译，需要触发 Actions 验证"。

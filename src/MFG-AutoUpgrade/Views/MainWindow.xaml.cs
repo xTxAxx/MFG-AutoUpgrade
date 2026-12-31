@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using MFG.AutoUpgrade.Core;
@@ -50,7 +51,7 @@ namespace MFG.AutoUpgrade.UI
         CheckBox _mfgCheck, _fmCheck, _xefgCheck, _companionCheck;
         ComboBox _mfgCombo, _fmCombo, _xefgCombo, _companionCombo;
         TextBlock _mfgPreview, _fmPreview, _xefgPreview, _companionPreview;
-        Button _mfgUpdateHint, _fmUpdateHint, _xefgUpdateHint, _companionUpdateHint;
+        TextBlock _mfgUpdateHint, _fmUpdateHint, _xefgUpdateHint, _companionUpdateHint;
         Button _upgradeAllButton;
         Button _installButton, _cancelInstallButton, _restoreButton;
         ProgressBar _progressBar;
@@ -1260,14 +1261,6 @@ namespace MFG.AutoUpgrade.UI
             ComboWheel.Disable(_companionCombo);
             FillReleaseCombo(_companionCombo, ComponentKeys.OptiCompanion, targetKey, null);
             companionStack.Children.Add(_companionCombo);
-            _companionUpdateHint.Click += delegate
-            {
-                var latest = LatestReleaseFor(ComponentKeys.OptiCompanion);
-                if (latest == null || _companionCombo.Items.Count == 0) return;
-                var selected = SelectedReleaseInfo(_companionCombo);
-                if (selected != null && string.Equals(selected.Tag, latest.Tag, StringComparison.OrdinalIgnoreCase)) return;
-                _companionCombo.SelectedIndex = 0;
-            };
             _companionPreview = Lbl("", "CaptionText", new Thickness(0, 6, 0, 0));
             companionStack.Children.Add(_companionPreview);
             companionCard.Child = companionStack;
@@ -1342,26 +1335,20 @@ namespace MFG.AutoUpgrade.UI
             return string.Join(", ", parts.ToArray());
         }
 
-        Button CreateUpdateHint()
+        TextBlock CreateUpdateHint()
         {
-            var button = new Button
+            var hint = new TextBlock
             {
-                Content = "",
                 FontSize = 11.5,
                 Margin = new Thickness(8, 0, 0, 0),
-                Padding = new Thickness(0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Visibility = Visibility.Collapsed,
-                Focusable = false
+                Visibility = Visibility.Collapsed
             };
-            var linkStyle = Application.Current.TryFindResource("LinkButton") as Style;
-            if (linkStyle != null) button.Style = linkStyle;
-            button.FontWeight = FontWeights.Normal;
-            button.SetResourceReference(Control.ForegroundProperty, "ThemeAccentText");
-            return button;
+            hint.SetResourceReference(TextBlock.ForegroundProperty, "ThemeAccentText");
+            return hint;
         }
 
-        Button UpdateHintFor(string componentKey)
+        TextBlock UpdateHintFor(string componentKey)
         {
             switch (componentKey)
             {
@@ -1425,7 +1412,7 @@ namespace MFG.AutoUpgrade.UI
             return false;
         }
 
-        void UpdateUpdateHint(Button hint, string componentKey, ComboBox combo)
+        void UpdateUpdateHint(TextBlock hint, string componentKey)
         {
             if (hint == null) return;
             var latest = LatestReleaseFor(componentKey);
@@ -1455,11 +1442,13 @@ namespace MFG.AutoUpgrade.UI
             }
             hint.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             if (!show) return;
-            var selected = SelectedReleaseInfo(combo);
-            bool selectedLatest = selected != null && string.Equals(selected.Tag, latest.Tag, StringComparison.OrdinalIgnoreCase);
-            hint.Content = T("update.availableHint", latest.Tag);
-            hint.Cursor = selectedLatest ? Cursors.Arrow : Cursors.Hand;
-            hint.Focusable = !selectedLatest;
+            var arrow = new Run(" → ");
+            arrow.SetResourceReference(TextElement.ForegroundProperty, "ThemeMuted");
+            var label = new Run(T("update.availableHint", latest.Tag));
+            label.SetResourceReference(TextElement.ForegroundProperty, "ThemeAccentText");
+            hint.Inlines.Clear();
+            hint.Inlines.Add(arrow);
+            hint.Inlines.Add(label);
         }
 
         StackPanel BuildPluginRow(InstallTarget target, TargetScan scan, ComponentDefinition def, string installedHint)
@@ -1499,15 +1488,6 @@ namespace MFG.AutoUpgrade.UI
 
             var preview = Lbl("", "CaptionText", new Thickness(0, 4, 0, 0));
             row.Children.Add(preview);
-
-            updateHint.Click += delegate
-            {
-                var latest = LatestReleaseFor(def.Key);
-                if (latest == null || combo.Items.Count == 0) return;
-                var selected = SelectedReleaseInfo(combo);
-                if (selected != null && string.Equals(selected.Tag, latest.Tag, StringComparison.OrdinalIgnoreCase)) return;
-                combo.SelectedIndex = 0;
-            };
 
             switch (def.Key)
             {
@@ -1555,7 +1535,7 @@ namespace MFG.AutoUpgrade.UI
 
         void UpdatePluginPreview(TextBlock preview, string componentKey, ComboBox combo, InstallTarget target)
         {
-            UpdateUpdateHint(UpdateHintFor(componentKey), componentKey, combo);
+            UpdateUpdateHint(UpdateHintFor(componentKey), componentKey);
             var rel = SelectedReleaseInfo(combo);
             if (rel == null)
             {
@@ -1592,7 +1572,7 @@ namespace MFG.AutoUpgrade.UI
         void UpdateCompanionPreview(InstallTarget target, TargetScan scan)
         {
             if (_companionPreview == null) return;
-            UpdateUpdateHint(_companionUpdateHint, ComponentKeys.OptiCompanion, _companionCombo);
+            UpdateUpdateHint(_companionUpdateHint, ComponentKeys.OptiCompanion);
             var rel = SelectedReleaseInfo(_companionCombo);
             if (string.IsNullOrEmpty(target.OptiBinaryPath))
             {

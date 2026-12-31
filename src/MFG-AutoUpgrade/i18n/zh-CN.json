@@ -113,7 +113,7 @@
   "install.noReleases": "无法获取 {0} 的版本列表，请点击安装区域右上角的刷新按钮重试。",
   "upgrade.button": "一键升级",
   "upgrade.tooltip": "将全部组件切换到最新版本并开始安装",
-  "update.availableHint": "→ 更新到 {0}",
+  "update.availableHint": "可更新到 {0}",
   "update.app.available": "新版本 {0}",
   "update.app.tooltip": "发现新版本 {0}，点击打开 Release 页面",
   "update.check.tooltip": "检测 MFG-AutoUpgrade 更新",
@@ -253,7 +253,7 @@
   "dialog.conflict.keptContinue": "仍然安装",
   "dialog.conflict.keptBack": "返回修改",
   "dialog.conflict.replaceBinary": "将替换 OptiScaler 本体（当前：{0}，替换为：{1}）",
-  "dialog.conflict.updateIni": "如果当前 OptiScaler.ini 中使用了上述插件，更新为同插件最新版本。",
+  "dialog.conflict.updateIni": "如果当前 OptiScaler.ini 中使用了上述插件，更新为同插件新安装版本。",
   "companion.replaceWarning": "配套 OptiScaler 会替换当前选中的 OptiScaler 本体。替换前会备份官方原版。之后通过 RedOtter 更新或重装游戏可能会再次覆盖。",
 
   "error.detail": "（{0}；代理：{1}）",

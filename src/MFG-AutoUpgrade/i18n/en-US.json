@@ -113,7 +113,7 @@
   "install.noReleases": "Couldn't get the release list for {0}. Click the refresh button at the top right of the install section to try again.",
   "upgrade.button": "Upgrade All",
   "upgrade.tooltip": "Switch all components to the latest versions and start installation",
-  "update.availableHint": "→ Update to {0}",
+  "update.availableHint": "Update available: {0}",
   "update.app.available": "New version {0}",
   "update.app.tooltip": "New version {0} available - click to open the release page",
   "update.check.tooltip": "Check for MFG-AutoUpgrade updates",
@@ -253,7 +253,7 @@
   "dialog.conflict.keptContinue": "Install anyway",
   "dialog.conflict.keptBack": "Go back",
   "dialog.conflict.replaceBinary": "OptiScaler binary will be replaced (current: {0}, new: {1})",
-  "dialog.conflict.updateIni": "If the current OptiScaler.ini uses the plugins above, update them to the latest version of the same plugin.",
+  "dialog.conflict.updateIni": "If the current OptiScaler.ini uses the plugins above, update them to the newly installed version of the same plugin.",
   "companion.replaceWarning": "Companion OptiScaler replaces the selected OptiScaler binary. The official build is backed up first. Updating or reinstalling through RedOtter later may overwrite it again.",
 
   "error.detail": "({0}; proxy: {1})",
