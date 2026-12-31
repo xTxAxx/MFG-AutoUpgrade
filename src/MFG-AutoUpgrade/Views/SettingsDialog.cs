@@ -27,6 +27,7 @@ namespace MFG.AutoUpgrade.UI
         ComboBox _languageCombo;
         ComboBox _themeCombo;
         ComboBox _proxyCombo;
+        TextBlock _proxyScopeLabel;
         ComboBox _proxyScopeCombo;
         TextBox _manualProxyBox;
         TextBlock _libraryPathText;
@@ -235,10 +236,11 @@ namespace MFG.AutoUpgrade.UI
                 if (value == null) return;
                 _draft.ProxyMode = value;
                 if (_manualProxyBox != null) _manualProxyBox.IsEnabled = value == "manual";
+                UpdateProxyScopeVisibility();
             };
             panel.Children.Add(_proxyCombo);
-            var scopeLabel = AddLabel("settings.proxy.scopeLabel", "CaptionText", new Thickness(0, 10, 0, 4));
-            panel.Children.Add(scopeLabel);
+            _proxyScopeLabel = AddLabel("settings.proxy.scopeLabel", "CaptionText", new Thickness(0, 10, 0, 4));
+            panel.Children.Add(_proxyScopeLabel);
             _proxyScopeCombo = MakeCombo();
             AddComboItem(_proxyScopeCombo, "all", "settings.proxy.scope.all");
             AddComboItem(_proxyScopeCombo, "check", "settings.proxy.scope.check");
@@ -314,6 +316,7 @@ namespace MFG.AutoUpgrade.UI
             SelectByValue(_proxyCombo, _draft.ProxyMode);
             SelectByValue(_proxyScopeCombo, _draft.ProxyScope);
             _manualProxyBox.IsEnabled = _draft.ProxyMode == "manual";
+            UpdateProxyScopeVisibility();
 
             var cancel = Dialogs.MakeButton(_i18n.T("dialog.cancel"), false);
             _labels.Add(new KeyValuePair<FrameworkElement, string>(cancel, "dialog.cancel"));
@@ -323,6 +326,13 @@ namespace MFG.AutoUpgrade.UI
             save.Click += delegate { Save(); };
 
             Dialogs.SetContent(_window, panel, Dialogs.MakeFooter(cancel, save));
+        }
+
+        void UpdateProxyScopeVisibility()
+        {
+            var visibility = string.Equals(_draft.ProxyMode, "direct", StringComparison.OrdinalIgnoreCase) ? Visibility.Collapsed : Visibility.Visible;
+            if (_proxyScopeLabel != null) _proxyScopeLabel.Visibility = visibility;
+            if (_proxyScopeCombo != null) _proxyScopeCombo.Visibility = visibility;
         }
 
         void UpdateRedOtterPathText()

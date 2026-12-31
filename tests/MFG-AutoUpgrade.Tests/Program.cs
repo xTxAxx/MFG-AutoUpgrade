@@ -687,6 +687,8 @@ namespace MFG.AutoUpgrade.Tests
                 AssertEqual("direct", GitHubClient.EffectiveProxyMode("manual", "check", true), "check scope download bypasses proxy");
                 AssertEqual("direct", GitHubClient.EffectiveProxyMode("manual", "download", false), "download scope check bypasses proxy");
                 AssertEqual("manual", GitHubClient.EffectiveProxyMode("manual", "download", true), "download scope download uses proxy");
+                AssertEqual("direct", GitHubClient.EffectiveProxyMode("direct", "check", false), "direct mode ignores check scope");
+                AssertEqual("direct", GitHubClient.EffectiveProxyMode("direct", "download", true), "direct mode ignores download scope");
 
                 var older = MakeRelease("v1.0", false, new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
                 var draft = MakeRelease("v9.9-draft", false, new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero));

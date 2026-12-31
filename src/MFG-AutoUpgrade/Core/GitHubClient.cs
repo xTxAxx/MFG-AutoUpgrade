@@ -86,6 +86,7 @@ namespace MFG.AutoUpgrade.Core
         public static string EffectiveProxyMode(string proxyMode, string proxyScope, bool forDownload)
         {
             var mode = string.IsNullOrEmpty(proxyMode) ? "direct" : proxyMode;
+            if (mode == "direct") return "direct";
             var scope = SettingsStore.NormalizeProxyScope(proxyScope);
             if (scope == "check") return forDownload ? "direct" : mode;
             if (scope == "download") return forDownload ? mode : "direct";
