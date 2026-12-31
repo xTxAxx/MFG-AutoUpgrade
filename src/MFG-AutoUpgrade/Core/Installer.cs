@@ -469,6 +469,9 @@ namespace MFG.AutoUpgrade.Core
             {
                 if (comp.ErrorKey != null || comp.Action != "install") continue;
                 if (comp.ComponentKey == ComponentKeys.OptiCompanion) continue;
+                // OptiScaler always identifies MFG Unlocker by the fixed name "MFGUnlocker" regardless of the .asi filename,
+                // so its ini references must never be renamed to a versioned filename.
+                if (comp.ComponentKey == ComponentKeys.MfgUnlocker) continue;
                 bool installed = false;
                 foreach (var r in outcome.Results)
                 {
