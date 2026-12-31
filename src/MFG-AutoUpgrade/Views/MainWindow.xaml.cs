@@ -991,8 +991,13 @@ namespace MFG.AutoUpgrade.UI
 
         void AddInfoRow(StackPanel parent, string label, params TextBlock[] values)
         {
+            AddInfoRow(parent, label, 148, values);
+        }
+
+        void AddInfoRow(StackPanel parent, string label, double labelWidth, params TextBlock[] values)
+        {
             var grid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(148) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(labelWidth) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var labelBlock = Lbl(label, "CaptionText");
             labelBlock.VerticalAlignment = VerticalAlignment.Top;
@@ -1006,35 +1011,120 @@ namespace MFG.AutoUpgrade.UI
             parent.Children.Add(grid);
         }
 
+        static DockPanel BuildCardHeader(string title, FrameworkElement rightTag)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            if (rightTag != null)
+            {
+                rightTag.VerticalAlignment = VerticalAlignment.Center;
+                DockPanel.SetDock(rightTag, Dock.Right);
+                row.Children.Add(rightTag);
+            }
+            var titleBlock = Lbl(title, "RowTitleText");
+            titleBlock.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(titleBlock);
+            return row;
+        }
+
+        static FrameworkElement TagWithDot(string text, string colorKey)
+        {
+            var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var dot = new System.Windows.Shapes.Ellipse { Width = 6, Height = 6, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+            dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, colorKey);
+            panel.Children.Add(dot);
+            var label = LblColor(text, "CaptionText", colorKey);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            panel.Children.Add(label);
+            return panel;
+        }
+
+        static TextBlock PathValueText(string root, string fullPath)
+        {
+            var display = Dialogs.PathUnderRoot(root, fullPath);
+            var trimmed = display.TrimEnd('\\', '/');
+            var cut = trimmed.LastIndexOfAny(new[] { '\\', '/' });
+            var dirPart = cut >= 0 ? display.Substring(0, cut + 1) : "";
+            var namePart = cut >= 0 ? display.Substring(cut + 1) : display;
+            var text = new TextBlock
+            {
+                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = fullPath
+            };
+            var dirRun = new Run(dirPart);
+            dirRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeMuted");
+            var nameRun = new Run(namePart);
+            nameRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeInk");
+            text.Inlines.Add(dirRun);
+            text.Inlines.Add(nameRun);
+            return text;
+        }
+
+        static TextBlock VersionFileValue(string version, string fileName, string fullPath = null)
+        {
+            var text = new TextBlock { FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
+            if (!string.IsNullOrEmpty(version))
+            {
+                var verRun = new Run(version);
+                verRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeInk");
+                verRun.FontWeight = FontWeights.Medium;
+                text.Inlines.Add(verRun);
+            }
+            if (!string.IsNullOrEmpty(fileName))
+            {
+                if (!string.IsNullOrEmpty(version)) text.Inlines.Add(new Run("  "));
+                var fileRun = new Run(fileName);
+                fileRun.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+                fileRun.FontSize = 11.5;
+                fileRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeMuted");
+                text.Inlines.Add(fileRun);
+            }
+            if (!string.IsNullOrEmpty(fullPath)) text.ToolTip = fullPath;
+            return text;
+        }
+
         Border BuildInfoCard(InstallTarget target, GameResolution res)
         {
             var card = Card();
             card.Margin = new Thickness(0, 0, 0, 14);
             var stack = new StackPanel();
-            stack.Children.Add(Lbl(T("details.infoHeading"), "RowTitleText", new Thickness(0, 0, 0, 8)));
 
+            FrameworkElement headerTag = null;
+            if (res != null && res.Game != null)
+            {
+                bool running = false;
+                if (res.Eligible && !string.IsNullOrEmpty(_selectedGameKey)) _gameRunning.TryGetValue(_selectedGameKey, out running);
+                headerTag = running ? TagWithDot(T("info.runningYes"), "ThemeWarning") : TagWithDot(T("info.runningNo"), "ThemeMuted");
+            }
+            else if (target != null)
+            {
+                bool valid = _redOtterValidation != null && _redOtterValidation.Valid;
+                headerTag = valid ? TagWithDot(T("redotter.valid"), "ThemeSuccess") : TagWithDot(T("redotter.invalidDetailsShort"), "ThemeDanger");
+            }
+            stack.Children.Add(BuildCardHeader(T("details.infoHeading"), headerTag));
+
+            var root = target != null && !string.IsNullOrEmpty(target.Root) ? target.Root : null;
             if (res != null && res.Game != null)
             {
                 var game = res.Game;
-                AddInfoRow(stack, T("info.gamePath"), LblColor(string.IsNullOrEmpty(res.GameRoot) ? "-" : res.GameRoot, "MonoText", "ThemeInk"));
+                var gameRoot = !string.IsNullOrEmpty(res.GameRoot) ? res.GameRoot : (root ?? "");
+                var pathBase = !string.IsNullOrEmpty(root) ? root : gameRoot;
+                AddInfoRow(stack, T("info.gamePath"), string.IsNullOrEmpty(res.GameRoot) ? Lbl("-", "BodyText") : PathValueText(pathBase, res.GameRoot));
                 AddInfoRow(stack, T("info.source"), Lbl(string.IsNullOrEmpty(game.Source) ? "-" : game.Source, "BodyText"));
                 var libInstalled = game.LibraryInstalled.HasValue ? (game.LibraryInstalled.Value ? T("info.yes") : T("info.no")) : T("info.unknown");
                 AddInfoRow(stack, T("info.libraryInstalled"), Lbl(libInstalled, "BodyText"));
                 AddInfoRow(stack, T("info.installMode"), Lbl(string.IsNullOrEmpty(res.InstallMode) ? T("info.notInstalled") : res.InstallMode, "BodyText"));
                 AddInfoRow(stack, T("info.proxy"), Lbl(res.ProxyName ?? T("status.proxyUnknown"), "BodyText"));
-                AddInfoRow(stack, T("info.pluginDir"), LblColor(res.PluginDir, "MonoText", "ThemeInk"));
-                AddInfoRow(stack, T("info.customDir"), LblColor(res.CustomDir, "MonoText", "ThemeInk"));
-                bool running = false;
-                if (res.Eligible && !string.IsNullOrEmpty(_selectedGameKey)) _gameRunning.TryGetValue(_selectedGameKey, out running);
-                AddInfoRow(stack, T("info.running"), running ? LblColor(T("info.runningYes"), "BodyText", "ThemeWarning") : Lbl(T("info.runningNo"), "BodyText"));
+                AddInfoRow(stack, T("info.pluginDir"), PathValueText(pathBase, res.PluginDir));
+                AddInfoRow(stack, T("info.customDir"), PathValueText(pathBase, res.CustomDir));
             }
             else if (target != null)
             {
                 AddInfoRow(stack, T("info.redOtterDir"), LblColor(target.Root, "MonoText", "ThemeInk"));
-                var roStatus = _redOtterValidation != null && _redOtterValidation.Valid ? T("redotter.valid") : T("redotter.invalidDetailsShort");
-                AddInfoRow(stack, T("info.redOtterStatus"), Lbl(roStatus, "BodyText"));
-                AddInfoRow(stack, T("info.pluginDir"), LblColor(target.PluginDir, "MonoText", "ThemeInk"));
-                AddInfoRow(stack, T("info.customDir"), LblColor(target.CustomDir, "MonoText", "ThemeInk"));
+                AddInfoRow(stack, T("info.pluginDir"), PathValueText(root, target.PluginDir));
+                AddInfoRow(stack, T("info.customDir"), PathValueText(root, target.CustomDir));
             }
             card.Child = stack;
             return card;
@@ -1045,7 +1135,9 @@ namespace MFG.AutoUpgrade.UI
             var card = Card();
             card.Margin = new Thickness(0, 0, 0, 14);
             var stack = new StackPanel();
-            stack.Children.Add(Lbl(T("details.statusHeading"), "RowTitleText", new Thickness(0, 0, 0, 8)));
+            stack.Children.Add(BuildCardHeader(T("details.statusHeading"), null));
+            const double labelWidth = 236;
+            var root = target != null ? target.Root : null;
 
             // MFG Unlocker
             var mfgValues = new List<TextBlock>();
@@ -1058,59 +1150,54 @@ namespace MFG.AutoUpgrade.UI
                 if (scan.HasMultipleMfg) mfgValues.Add(LblColor(T("status.mfgConflict"), "BodyText", "ThemeWarning"));
                 foreach (var mfg in scan.MfgInstallations)
                 {
-                    string text;
                     if (mfg.Versioned)
                     {
-                        if (mfg.TagListed == false) text = T("status.mfgVersionUnlisted", mfg.Tag, mfg.FileName);
-                        else text = T("status.versionWithFile", mfg.Tag, mfg.FileName);
+                        if (mfg.TagListed == false) mfgValues.Add(Lbl(T("status.mfgVersionUnlisted", mfg.Tag, mfg.FileName), "BodyText"));
+                        else mfgValues.Add(VersionFileValue(mfg.Tag, mfg.FileName, mfg.FullPath));
                     }
                     else
                     {
-                        text = string.IsNullOrEmpty(mfg.PeVersion)
+                        mfgValues.Add(Lbl(string.IsNullOrEmpty(mfg.PeVersion)
                             ? T("status.manualVersionNoPe", mfg.FileName)
-                            : T("status.manualVersion", mfg.FileName, mfg.PeVersion);
+                            : T("status.manualVersion", mfg.FileName, mfg.PeVersion), "BodyText"));
                     }
-                    mfgValues.Add(Lbl(text, "BodyText"));
                 }
             }
-            AddInfoRow(stack, T("component." + ComponentKeys.MfgUnlocker), mfgValues.ToArray());
+            AddInfoRow(stack, T("component." + ComponentKeys.MfgUnlocker), labelWidth, mfgValues.ToArray());
 
-            AddInfoRow(stack, T("component." + ComponentKeys.DlssgToXefg), ProviderLines(scan, ComponentKeys.DlssgToXefg));
-            AddInfoRow(stack, T("component." + ComponentKeys.XefgAco), ProviderLines(scan, ComponentKeys.XefgAco));
+            AddInfoRow(stack, T("component." + ComponentKeys.DlssgToXefg), labelWidth, ProviderLines(scan, ComponentKeys.DlssgToXefg));
+            AddInfoRow(stack, T("component." + ComponentKeys.XefgAco), labelWidth, ProviderLines(scan, ComponentKeys.XefgAco));
 
             var manual = scan.ManualProviders();
             if (manual.Count > 0)
             {
                 var lines = new List<TextBlock>();
                 foreach (var p in manual) lines.Add(Lbl(T("status.manualProvider", p.FolderName), "BodyText"));
-                AddInfoRow(stack, T("status.manualProvidersLabel"), lines.ToArray());
+                AddInfoRow(stack, T("status.manualProvidersLabel"), labelWidth, lines.ToArray());
             }
 
             // OptiScaler binary
             var binaryLines = new List<TextBlock>();
             var bin = scan.Binary ?? new BinaryInfo();
+            var binRel = !string.IsNullOrEmpty(bin.Path) ? Dialogs.PathUnderRoot(root, bin.Path) : "";
             if (bin.Kind == "missing")
             {
                 binaryLines.Add(Lbl(T("status.binary.missing"), "BodyText"));
             }
             else if (bin.Kind == "official")
             {
-                binaryLines.Add(Lbl(T("status.binary.official"), "BodyText"));
+                binaryLines.Add(VersionFileValue(T("status.binary.official"), binRel, bin.Path));
             }
             else if (bin.Kind == "companion")
             {
-                binaryLines.Add(Lbl(T("status.binary.companion", bin.CompanionTag ?? "?"), "BodyText"));
+                binaryLines.Add(VersionFileValue(T("status.binary.companion", bin.CompanionTag ?? "?"), binRel, bin.Path));
             }
             else
             {
-                binaryLines.Add(Lbl(string.IsNullOrEmpty(bin.PeVersion) ? T("status.binary.unknown") : T("status.binary.unknownPe", bin.PeVersion), "BodyText"));
+                var unknown = string.IsNullOrEmpty(bin.PeVersion) ? T("status.binary.unknown") : T("status.binary.unknownPe", bin.PeVersion);
+                binaryLines.Add(VersionFileValue(unknown, binRel, bin.Path));
             }
-            if (!string.IsNullOrEmpty(bin.Path))
-            {
-                var pathBlock = LblColor(bin.Path, "MonoText", "ThemeMuted");
-                binaryLines.Add(pathBlock);
-            }
-            AddInfoRow(stack, T("component." + ComponentKeys.OptiCompanion), binaryLines.ToArray());
+            AddInfoRow(stack, T("component." + ComponentKeys.OptiCompanion), labelWidth, binaryLines.ToArray());
 
             card.Child = stack;
             return card;
@@ -1133,7 +1220,7 @@ namespace MFG.AutoUpgrade.UI
                 }
                 else
                 {
-                    lines.Add(Lbl(T("status.versionWithFile", p.Tag, p.FolderName), "BodyText"));
+                    lines.Add(VersionFileValue(p.Tag, p.FolderName, p.FullPath));
                 }
             }
             return lines.ToArray();
