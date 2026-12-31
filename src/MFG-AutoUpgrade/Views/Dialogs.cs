@@ -247,6 +247,38 @@ namespace MFG.AutoUpgrade.UI
             window.ShowDialog();
         }
 
+        /// <summary>Message dialog with an intro paragraph followed by heading/body sections (used by the companion OptiScaler explanation).</summary>
+        public static void ShowSections(Window owner, string title, string intro, string[] headings, string[] bodies)
+        {
+            var i18n = App.Services.I18n;
+            var window = CreateWindow(owner, title, 560);
+            var panel = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
+            if (!string.IsNullOrEmpty(intro))
+            {
+                var introBlock = new TextBlock { Text = intro, TextWrapping = TextWrapping.Wrap, FontSize = 13, LineHeight = 20 };
+                introBlock.SetResourceReference(TextBlock.ForegroundProperty, "ThemeInk");
+                panel.Children.Add(introBlock);
+            }
+            for (int i = 0; i < headings.Length; i++)
+            {
+                if (!string.IsNullOrEmpty(headings[i]))
+                {
+                    var heading = Label(headings[i], "RowTitleText", new Thickness(0, i == 0 && string.IsNullOrEmpty(intro) ? 0 : 14, 0, 4));
+                    panel.Children.Add(heading);
+                }
+                if (bodies != null && i < bodies.Length && !string.IsNullOrEmpty(bodies[i]))
+                {
+                    var body = new TextBlock { Text = bodies[i], TextWrapping = TextWrapping.Wrap, FontSize = 12.5, LineHeight = 20 };
+                    body.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
+                    panel.Children.Add(body);
+                }
+            }
+            var ok = MakeButton(i18n.T("dialog.ok"), true);
+            ok.Click += delegate { window.Close(); };
+            SetContent(window, panel, MakeFooter(ok));
+            window.ShowDialog();
+        }
+
         public static bool Confirm(Window owner, string title, string message, string confirmLabel, string cancelLabel)
         {
             var i18n = App.Services.I18n;

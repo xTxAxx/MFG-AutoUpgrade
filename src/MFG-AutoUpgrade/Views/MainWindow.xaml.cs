@@ -45,13 +45,15 @@ namespace MFG.AutoUpgrade.UI
 
         // Selection memory (per target + component)
         readonly Dictionary<string, string> _selectedTags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        bool _companionExplainOpen;
+        bool _companionWanted;
+        bool _suppressCompanionToggle;
 
         // Install panel controls (rebuilt on every details render)
         CheckBox _mfgCheck, _fmCheck, _xefgCheck, _companionCheck;
         ComboBox _mfgCombo, _fmCombo, _xefgCombo, _companionCombo;
-        TextBlock _mfgPreview, _fmPreview, _xefgPreview, _companionPreview;
-        TextBlock _mfgUpdateHint, _fmUpdateHint, _xefgUpdateHint, _companionUpdateHint;
+        TextBlock _mfgStatus, _fmStatus, _xefgStatus, _companionStatus;
+        TextBlock _mfgWarn, _fmWarn, _xefgWarn, _companionWarn;
+        Border _companionGroup;
         Button _upgradeAllButton;
         Button _installButton, _cancelInstallButton, _restoreButton;
         ProgressBar _progressBar;
@@ -872,8 +874,9 @@ namespace MFG.AutoUpgrade.UI
         {
             _mfgCheck = _fmCheck = _xefgCheck = _companionCheck = null;
             _mfgCombo = _fmCombo = _xefgCombo = _companionCombo = null;
-            _mfgPreview = _fmPreview = _xefgPreview = _companionPreview = null;
-            _mfgUpdateHint = _fmUpdateHint = _xefgUpdateHint = _companionUpdateHint = null;
+            _companionGroup = null;
+            _mfgStatus = _fmStatus = _xefgStatus = _companionStatus = null;
+            _mfgWarn = _fmWarn = _xefgWarn = _companionWarn = null;
             _upgradeAllButton = null;
             _installButton = _cancelInstallButton = _restoreButton = null;
             _progressBar = null;
@@ -1215,75 +1218,24 @@ namespace MFG.AutoUpgrade.UI
                 stack.Children.Add(errBox);
             }
 
-            // Third-party plugins
-            stack.Children.Add(BuildPluginRow(target, scan, ComponentCatalog.MfgUnlocker, mfgHint(scan)));
-            stack.Children.Add(BuildPluginRow(target, scan, ComponentCatalog.DlssgToXefg, providerHint(scan, ComponentKeys.DlssgToXefg)));
-            stack.Children.Add(BuildPluginRow(target, scan, ComponentCatalog.XefgAco, providerHint(scan, ComponentKeys.XefgAco)));
-
-            // Companion section
-            var companionCard = new Border { Margin = new Thickness(0, 4, 0, 12), Padding = new Thickness(12, 10, 12, 10) };
-            companionCard.SetResourceReference(FrameworkElement.StyleProperty, "InfoBoxStyle");
-            var companionStack = new StackPanel();
-            var explainBlock = Lbl(T("companion.explain"), "CaptionText", new Thickness(0, 0, 0, 8));
-            explainBlock.Visibility = _companionExplainOpen ? Visibility.Visible : Visibility.Collapsed;
-            var explainToggle = new Button
-            {
-                Content = T(_companionExplainOpen ? "install.companion.hideExplain" : "install.companion.showExplain"),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Height = 22,
-                MinHeight = 0,
-                Padding = new Thickness(0),
-                FontSize = 11.5,
-                Margin = new Thickness(0, 0, 0, 6)
-            };
-            var subtleStyle = Application.Current.TryFindResource("SubtleButton") as Style;
-            if (subtleStyle != null) explainToggle.Style = subtleStyle;
-            explainToggle.SetResourceReference(Control.ForegroundProperty, "ThemeAccentText");
-            explainToggle.Click += delegate
-            {
-                _companionExplainOpen = !_companionExplainOpen;
-                explainBlock.Visibility = _companionExplainOpen ? Visibility.Visible : Visibility.Collapsed;
-                explainToggle.Content = T(_companionExplainOpen ? "install.companion.hideExplain" : "install.companion.showExplain");
-            };
-            companionStack.Children.Add(explainToggle);
-            companionStack.Children.Add(explainBlock);
-            _companionCheck = new CheckBox { Style = Application.Current.TryFindResource("ToggleSwitch") as Style, FontWeight = FontWeights.SemiBold };
-            var targetKey = target.Key;
-            _companionCheck.IsChecked = IsInstalledRecognized(scan, ComponentKeys.OptiCompanion);
-            var companionRow = new DockPanel();
-            _companionUpdateHint = CreateUpdateHint();
-            DockPanel.SetDock(_companionUpdateHint, Dock.Right);
-            companionRow.Children.Add(_companionUpdateHint);
-            var companionLeft = new StackPanel { Orientation = Orientation.Horizontal };
-            companionLeft.Children.Add(_companionCheck);
-            var companionNameUrl = ExternalLinks.ComponentUrl(ComponentCatalog.OptiCompanion);
-            var companionName = LinkButton(T("component." + ComponentKeys.OptiCompanion), 13, delegate { ExternalLinks.OpenUrl(companionNameUrl); }, new Thickness(4, 1, 4, 1), new Thickness(-4, 0, 0, 0));
-            companionName.VerticalAlignment = VerticalAlignment.Center;
-            companionName.ToolTip = companionNameUrl;
-            companionLeft.Children.Add(companionName);
-            var companionTag = Lbl("  ·  " + T("install.companion.optionalTag"), "RowTitleText");
-            companionTag.VerticalAlignment = VerticalAlignment.Center;
-            companionLeft.Children.Add(companionTag);
-            companionRow.Children.Add(companionLeft);
-            companionStack.Children.Add(companionRow);
-            _companionCombo = new ComboBox { Margin = new Thickness(0, 8, 0, 0), Height = 32 };
-            ComboWheel.Disable(_companionCombo);
-            FillReleaseCombo(_companionCombo, ComponentKeys.OptiCompanion, targetKey, null);
-            companionStack.Children.Add(_companionCombo);
-            _companionPreview = Lbl("", "CaptionText", new Thickness(0, 6, 0, 0));
-            companionStack.Children.Add(_companionPreview);
-            companionCard.Child = companionStack;
-            stack.Children.Add(companionCard);
+            // Third-party plugins; the optional companion OptiScaler is nested under MFG Unlocker
+            stack.Children.Add(BuildPluginRow(target, scan, ComponentCatalog.MfgUnlocker));
+            stack.Children.Add(BuildCompanionRow(target, scan));
+            stack.Children.Add(Divider());
+            stack.Children.Add(BuildPluginRow(target, scan, ComponentCatalog.DlssgToXefg));
+            stack.Children.Add(Divider());
+            stack.Children.Add(BuildPluginRow(target, scan, ComponentCatalog.XefgAco));
+            stack.Children.Add(Divider());
 
             // Actions & progress
-            _progressPanel = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 10) };
+            _progressPanel = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 8, 0, 10) };
             _progressBar = new ProgressBar { Height = 4 };
             _progressText = Lbl("", "CaptionText", new Thickness(0, 6, 0, 0));
             _progressPanel.Children.Add(_progressBar);
             _progressPanel.Children.Add(_progressText);
             stack.Children.Add(_progressPanel);
 
-            var buttonRow = new StackPanel { Orientation = Orientation.Horizontal };
+            var buttonRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
             _installButton = new Button { Content = T("install.button"), IsEnabled = false, MinWidth = 150 };
             var primaryStyle = Application.Current.TryFindResource("PrimaryButton") as Style;
             if (primaryStyle != null) _installButton.Style = primaryStyle;
@@ -1311,17 +1263,17 @@ namespace MFG.AutoUpgrade.UI
             stack.Children.Add(buttonRow);
 
             // Apply initial visual state and wire events (after initial values are set)
-            _companionCheck.Checked += delegate { UpdateInstallState(); };
-            _companionCheck.Unchecked += delegate { UpdateInstallState(); };
+            var targetKey = target.Key;
             _companionCombo.SelectionChanged += delegate
             {
                 var rel = SelectedReleaseInfo(_companionCombo);
                 if (rel != null) _selectedTags[targetKey + "|" + ComponentKeys.OptiCompanion] = rel.Tag;
-                UpdateCompanionPreview(target, scan);
+                UpdateCompanionRowState(target, scan);
                 UpdateInstallState();
             };
 
-            UpdatePreviewsForTarget(target, scan);
+            ApplyCompanionVisibility();
+            UpdateRowsForTarget(target, scan);
             if (_busy) SetBusyVisual(true);
             card.Child = stack;
             return card;
@@ -1342,30 +1294,6 @@ namespace MFG.AutoUpgrade.UI
             var parts = new List<string>();
             foreach (var p in list) parts.Add(string.IsNullOrEmpty(p.Tag) ? T("status.manualShort") : p.Tag);
             return string.Join(", ", parts.ToArray());
-        }
-
-        TextBlock CreateUpdateHint()
-        {
-            var hint = new TextBlock
-            {
-                FontSize = 12,
-                Margin = new Thickness(8, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Visibility = Visibility.Collapsed
-            };
-            hint.SetResourceReference(TextBlock.ForegroundProperty, "ThemeAccentText");
-            return hint;
-        }
-
-        TextBlock UpdateHintFor(string componentKey)
-        {
-            switch (componentKey)
-            {
-                case ComponentKeys.MfgUnlocker: return _mfgUpdateHint;
-                case ComponentKeys.DlssgToXefg: return _fmUpdateHint;
-                case ComponentKeys.XefgAco: return _xefgUpdateHint;
-            }
-            return null;
         }
 
         ReleaseInfo LatestReleaseFor(string componentKey)
@@ -1421,216 +1349,346 @@ namespace MFG.AutoUpgrade.UI
             return false;
         }
 
-        void UpdateUpdateHint(TextBlock hint, string componentKey)
+        bool ShouldShowUpdate(string componentKey, out string latestTag)
         {
-            if (hint == null) return;
+            latestTag = null;
             var latest = LatestReleaseFor(componentKey);
+            if (latest == null) return false;
             var tags = InstalledTagsFor(_currentScan, componentKey);
-            bool show = false;
-            if (latest != null && tags.Count > 0)
+            if (tags.Count == 0) return false;
+            List<ReleaseInfo> list;
+            if (!_releases.TryGetValue(componentKey, out list)) return false;
+            var filtered = ComponentCatalog.FilterReleases(componentKey, list);
+            bool hasKnown = false;
+            bool needsUpdate = false;
+            foreach (var tag in tags)
             {
-                List<ReleaseInfo> list;
-                if (_releases.TryGetValue(componentKey, out list))
+                bool known = false;
+                foreach (var rel in filtered)
                 {
-                    var filtered = ComponentCatalog.FilterReleases(componentKey, list);
-                    bool hasKnown = false;
-                    bool needsUpdate = false;
-                    foreach (var tag in tags)
-                    {
-                        bool known = false;
-                        foreach (var rel in filtered)
-                        {
-                            if (string.Equals(rel.Tag, tag, StringComparison.OrdinalIgnoreCase)) { known = true; break; }
-                        }
-                        if (!known) continue;
-                        hasKnown = true;
-                        if (!string.Equals(tag, latest.Tag, StringComparison.OrdinalIgnoreCase)) needsUpdate = true;
-                    }
-                    if (hasKnown && needsUpdate) show = true;
+                    if (string.Equals(rel.Tag, tag, StringComparison.OrdinalIgnoreCase)) { known = true; break; }
                 }
+                if (!known) continue;
+                hasKnown = true;
+                if (!string.Equals(tag, latest.Tag, StringComparison.OrdinalIgnoreCase)) needsUpdate = true;
             }
-            hint.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            if (!show) return;
-            var arrow = new Run("→");
-            arrow.SetResourceReference(TextElement.ForegroundProperty, "ThemeMuted");
-            var label = new Run("\u00A0" + T("update.availableHint", latest.Tag));
-            label.SetResourceReference(TextElement.ForegroundProperty, "ThemeAccentText");
-            hint.Inlines.Clear();
-            hint.Inlines.Add(arrow);
-            hint.Inlines.Add(label);
+            if (!hasKnown || !needsUpdate) return false;
+            latestTag = latest.Tag;
+            return true;
         }
 
-        StackPanel BuildPluginRow(InstallTarget target, TargetScan scan, ComponentDefinition def, string installedHint)
+        void RenderStatusLine(TextBlock status, string baseText, string componentKey)
         {
-            var row = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
-            var top = new DockPanel();
-            var updateHint = CreateUpdateHint();
-            var statusRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var hint = Lbl(T("install.installedHint", installedHint), "CaptionText");
-            hint.VerticalAlignment = VerticalAlignment.Center;
-            statusRow.Children.Add(hint);
-            statusRow.Children.Add(updateHint);
-            DockPanel.SetDock(statusRow, Dock.Right);
-            top.Children.Add(statusRow);
+            if (status == null) return;
+            status.Inlines.Clear();
+            var baseRun = new Run(baseText);
+            baseRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeMuted");
+            status.Inlines.Add(baseRun);
+            string latestTag;
+            if (!ShouldShowUpdate(componentKey, out latestTag)) return;
+            var dot = new Run("  ·  ");
+            dot.SetResourceReference(TextElement.ForegroundProperty, "ThemeFaint");
+            status.Inlines.Add(dot);
+            var updateRun = new Run(T("update.availableHint", latestTag));
+            updateRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeAccentText");
+            status.Inlines.Add(updateRun);
+        }
 
-            var nameRow = new StackPanel { Orientation = Orientation.Horizontal };
+        static Border Divider()
+        {
+            var line = new Border { Height = 1 };
+            line.SetResourceReference(Border.BackgroundProperty, "ThemeHairline");
+            return line;
+        }
+
+        static TextBlock CreateStatusLine()
+        {
+            var status = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) };
+            status.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
+            return status;
+        }
+
+        static TextBlock CreateWarnLine()
+        {
+            var warn = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0), Visibility = Visibility.Collapsed };
+            warn.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
+            return warn;
+        }
+
+        StackPanel BuildPluginRow(InstallTarget target, TargetScan scan, ComponentDefinition def)
+        {
+            var row = new StackPanel { Margin = new Thickness(0, 12, 0, 12) };
+            var line = new DockPanel();
+
+            var combo = new ComboBox { Width = 240, Height = 32, VerticalAlignment = VerticalAlignment.Center };
+            ComboWheel.Disable(combo);
+            FillReleaseCombo(combo, def.Key, target.Key, null);
+            DockPanel.SetDock(combo, Dock.Right);
+            line.Children.Add(combo);
+
             var check = new CheckBox
             {
                 Style = Application.Current.TryFindResource("ToggleSwitch") as Style,
-                FontWeight = FontWeights.SemiBold
+                VerticalAlignment = VerticalAlignment.Center
             };
-            var key = target.Key + "|" + def.Key;
             check.IsChecked = IsInstalledRecognized(scan, def.Key);
-            nameRow.Children.Add(check);
+            DockPanel.SetDock(check, Dock.Left);
+            line.Children.Add(check);
+
+            var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            var nameRow = new StackPanel { Orientation = Orientation.Horizontal };
             var nameUrl = ExternalLinks.ComponentUrl(def);
             var nameLink = LinkButton(T("component." + def.Key), 13, delegate { ExternalLinks.OpenUrl(nameUrl); }, new Thickness(4, 1, 4, 1), new Thickness(-4, 0, 0, 0));
             nameLink.VerticalAlignment = VerticalAlignment.Center;
             nameLink.ToolTip = nameUrl;
             nameRow.Children.Add(nameLink);
-            top.Children.Add(nameRow);
-            row.Children.Add(top);
+            info.Children.Add(nameRow);
 
-            var combo = new ComboBox { Margin = new Thickness(0, 6, 0, 0), Height = 32 };
-            ComboWheel.Disable(combo);
-            FillReleaseCombo(combo, def.Key, target.Key, null);
-            row.Children.Add(combo);
+            var status = CreateStatusLine();
+            info.Children.Add(status);
+            var warn = CreateWarnLine();
+            info.Children.Add(warn);
+            line.Children.Add(info);
+            row.Children.Add(line);
 
-            var preview = Lbl("", "CaptionText", new Thickness(0, 4, 0, 0));
-            row.Children.Add(preview);
-
+            var key = target.Key + "|" + def.Key;
             switch (def.Key)
             {
                 case ComponentKeys.MfgUnlocker:
-                    _mfgCheck = check; _mfgCombo = combo; _mfgPreview = preview; _mfgUpdateHint = updateHint; break;
+                    _mfgCheck = check; _mfgCombo = combo; _mfgStatus = status; _mfgWarn = warn; break;
                 case ComponentKeys.DlssgToXefg:
-                    _fmCheck = check; _fmCombo = combo; _fmPreview = preview; _fmUpdateHint = updateHint; break;
+                    _fmCheck = check; _fmCombo = combo; _fmStatus = status; _fmWarn = warn; break;
                 case ComponentKeys.XefgAco:
-                    _xefgCheck = check; _xefgCombo = combo; _xefgPreview = preview; _xefgUpdateHint = updateHint; break;
+                    _xefgCheck = check; _xefgCombo = combo; _xefgStatus = status; _xefgWarn = warn; break;
             }
 
-            check.Checked += delegate { UpdateInstallState(); };
-            check.Unchecked += delegate { UpdateInstallState(); };
+            if (def.Key == ComponentKeys.MfgUnlocker)
+            {
+                check.Checked += delegate { OnMfgCheckChanged(); };
+                check.Unchecked += delegate { OnMfgCheckChanged(); };
+            }
+            else
+            {
+                check.Checked += delegate { UpdateInstallState(); };
+                check.Unchecked += delegate { UpdateInstallState(); };
+            }
             combo.SelectionChanged += delegate
             {
                 var rel = SelectedReleaseInfo(combo);
                 if (rel != null) _selectedTags[key] = rel.Tag;
-                UpdatePluginPreview(preview, def.Key, combo, target);
+                UpdatePluginRowState(status, warn, def.Key, combo);
+                if (def.Key == ComponentKeys.MfgUnlocker) UpdateCompanionRowState(target, scan);
                 UpdateInstallState();
             };
             return row;
         }
 
-        void UpdatePreviewsForTarget(InstallTarget target, TargetScan scan)
+        string PluginInstalledHint(string componentKey)
         {
-            if (_mfgPreview != null) UpdatePluginPreview(_mfgPreview, ComponentKeys.MfgUnlocker, _mfgCombo, target);
-            if (_fmPreview != null) UpdatePluginPreview(_fmPreview, ComponentKeys.DlssgToXefg, _fmCombo, target);
-            if (_xefgPreview != null) UpdatePluginPreview(_xefgPreview, ComponentKeys.XefgAco, _xefgCombo, target);
-            if (_companionPreview != null) UpdateCompanionPreview(target, scan);
-            UpdateInstallState();
+            if (componentKey == ComponentKeys.MfgUnlocker) return mfgHint(_currentScan);
+            if (componentKey == ComponentKeys.DlssgToXefg) return providerHint(_currentScan, componentKey);
+            if (componentKey == ComponentKeys.XefgAco) return providerHint(_currentScan, componentKey);
+            return T("status.notInstalled");
         }
 
-        string TargetPathDisplay(InstallTarget target, string fullPath)
+        void ShowWarn(TextBlock warn, string text, bool warning)
         {
-            if (target == null || string.IsNullOrEmpty(target.Root) || string.IsNullOrEmpty(fullPath)) return fullPath;
-            var root = target.Root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (fullPath.Length > root.Length
-                && fullPath.StartsWith(root, StringComparison.OrdinalIgnoreCase)
-                && (fullPath[root.Length] == Path.DirectorySeparatorChar || fullPath[root.Length] == Path.AltDirectorySeparatorChar))
+            if (warn == null) return;
+            if (string.IsNullOrEmpty(text))
             {
-                return T("path.targetRoot") + fullPath.Substring(root.Length);
+                warn.Visibility = Visibility.Collapsed;
+                return;
             }
-            return fullPath;
+            warn.SetResourceReference(TextBlock.ForegroundProperty, warning ? "ThemeWarning" : "ThemeMuted");
+            warn.Text = text;
+            warn.Visibility = Visibility.Visible;
         }
 
-        void UpdatePluginPreview(TextBlock preview, string componentKey, ComboBox combo, InstallTarget target)
+        void UpdatePluginRowState(TextBlock status, TextBlock warn, string componentKey, ComboBox combo)
         {
-            UpdateUpdateHint(UpdateHintFor(componentKey), componentKey);
+            RenderStatusLine(status, T("install.installedHint", PluginInstalledHint(componentKey)), componentKey);
             var rel = SelectedReleaseInfo(combo);
             if (rel == null)
             {
-                preview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
-                preview.Text = T("install.noReleases", T("component." + componentKey));
+                ShowWarn(warn, T("install.noReleases", T("component." + componentKey)), false);
                 return;
             }
             var sel = ComponentCatalog.SelectAsset(componentKey, rel);
             if (!sel.Ok)
             {
-                preview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeWarning");
-                preview.Text = InstallRequestError(sel);
+                ShowWarn(warn, InstallRequestError(sel), true);
                 return;
             }
-            preview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
-            if (componentKey == ComponentKeys.MfgUnlocker)
-            {
-                preview.Text = T("install.previewFile", TargetPathDisplay(target, Path.Combine(target.PluginDir, sel.FileName)));
-            }
-            else
-            {
-                preview.Text = T("install.previewFolder", TargetPathDisplay(target, Path.Combine(target.CustomDir, sel.FolderName)));
-            }
+            ShowWarn(warn, null, false);
         }
 
-        string BinaryKindText(BinaryInfo bin)
+        string CompanionStatusText(TargetScan scan)
         {
-            if (bin == null || bin.Kind == "missing") return T("status.binary.missing");
-            if (bin.Kind == "official") return T("status.binary.official");
-            if (bin.Kind == "companion") return T("status.binary.companion", bin.CompanionTag ?? "?");
-            return string.IsNullOrEmpty(bin.PeVersion) ? T("status.binary.unknown") : T("status.binary.unknownPe", bin.PeVersion);
+            var bin = scan != null ? scan.Binary : null;
+            if (bin == null || bin.Kind == "missing") return T("install.companion.statusMissing");
+            if (bin.Kind == "official") return T("install.companion.statusOfficial");
+            if (bin.Kind == "companion") return T("install.installedHint", string.IsNullOrEmpty(bin.CompanionTag) ? "?" : bin.CompanionTag);
+            return T("install.companion.statusUnknown");
         }
 
-        void UpdateCompanionPreview(InstallTarget target, TargetScan scan)
+        static bool IsDeprecatedCompanionTag(string tag)
         {
-            if (_companionPreview == null) return;
-            UpdateUpdateHint(_companionUpdateHint, ComponentKeys.OptiCompanion);
-            var rel = SelectedReleaseInfo(_companionCombo);
+            return string.Equals(tag, "mfgunlocker-v1.7.0", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(tag, "mfgunlocker-v1.7.1", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(tag, "mfgunlocker-v1.7.2", StringComparison.OrdinalIgnoreCase);
+        }
+
+        void UpdateCompanionRowState(InstallTarget target, TargetScan scan)
+        {
+            if (_companionStatus == null) return;
+            RenderStatusLine(_companionStatus, CompanionStatusText(scan), ComponentKeys.OptiCompanion);
             if (string.IsNullOrEmpty(target.OptiBinaryPath))
             {
-                _companionPreview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeWarning");
-                _companionPreview.Text = T("error.companion.proxyUnknown");
+                ShowWarn(_companionWarn, T("error.companion.proxyUnknown"), true);
                 return;
             }
             if (!File.Exists(target.OptiBinaryPath))
             {
-                _companionPreview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeWarning");
-                _companionPreview.Text = T("error.companion.binaryMissing") + "  " + target.OptiBinaryPath;
+                ShowWarn(_companionWarn, T("error.companion.binaryMissing") + "  " + target.OptiBinaryPath, true);
                 return;
             }
+            var rel = SelectedReleaseInfo(_companionCombo);
             if (rel == null)
             {
-                _companionPreview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
-                _companionPreview.Text = T("install.noReleases", T("component." + ComponentKeys.OptiCompanion));
+                ShowWarn(_companionWarn, T("install.noReleases", T("component." + ComponentKeys.OptiCompanion)), false);
                 return;
             }
             var sel = ComponentCatalog.SelectAsset(ComponentKeys.OptiCompanion, rel);
             if (!sel.Ok)
             {
-                _companionPreview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeWarning");
-                _companionPreview.Text = InstallRequestError(sel);
+                ShowWarn(_companionWarn, InstallRequestError(sel), true);
                 return;
             }
-            _companionPreview.SetResourceReference(TextBlock.ForegroundProperty, "ThemeInk");
-            var currentDesc = scan != null ? BinaryKindText(scan.Binary) : T("version.unknown");
-            var newDesc = T("status.binary.companion", rel.Tag);
-            bool alreadySame = scan != null && scan.Binary != null && scan.Binary.Kind == "companion"
-                && string.Equals(scan.Binary.CompanionTag, rel.Tag, StringComparison.OrdinalIgnoreCase);
-            if (alreadySame) _companionPreview.Text = T("install.companion.alreadySame", TargetPathDisplay(target, target.OptiBinaryPath));
-            else _companionPreview.Text = T("install.companion.preview", currentDesc, TargetPathDisplay(target, target.OptiBinaryPath), newDesc);
-            // Non-blocking hint when the companion tag does not match the selected MFG Unlocker version.
+            var parts = new List<string>();
             var mfgRel = SelectedReleaseInfo(_mfgCombo);
             if (mfgRel != null && !string.IsNullOrEmpty(mfgRel.Tag))
             {
                 var expected = "mfgunlocker-" + mfgRel.Tag;
                 if (!string.Equals(rel.Tag, expected, StringComparison.OrdinalIgnoreCase))
+                    parts.Add(T("install.companion.versionMismatch", expected, rel.Tag));
+            }
+            if (IsDeprecatedCompanionTag(rel.Tag)) parts.Add(T("install.companion.deprecatedHint"));
+            ShowWarn(_companionWarn, string.Join("\n", parts.ToArray()), true);
+        }
+
+        void UpdateRowsForTarget(InstallTarget target, TargetScan scan)
+        {
+            if (_mfgStatus != null) UpdatePluginRowState(_mfgStatus, _mfgWarn, ComponentKeys.MfgUnlocker, _mfgCombo);
+            if (_fmStatus != null) UpdatePluginRowState(_fmStatus, _fmWarn, ComponentKeys.DlssgToXefg, _fmCombo);
+            if (_xefgStatus != null) UpdatePluginRowState(_xefgStatus, _xefgWarn, ComponentKeys.XefgAco, _xefgCombo);
+            UpdateCompanionRowState(target, scan);
+            UpdateInstallState();
+        }
+
+        Border BuildCompanionRow(InstallTarget target, TargetScan scan)
+        {
+            var group = new Border { Margin = new Thickness(20, 0, 0, 0), Padding = new Thickness(14, 0, 0, 0), BorderThickness = new Thickness(2, 0, 0, 0) };
+            group.SetResourceReference(Border.BorderBrushProperty, "ThemeAccentBorder");
+            _companionGroup = group;
+
+            var stack = new StackPanel();
+
+            var line = new DockPanel();
+            _companionCombo = new ComboBox { Width = 240, Height = 32, VerticalAlignment = VerticalAlignment.Center };
+            ComboWheel.Disable(_companionCombo);
+            FillReleaseCombo(_companionCombo, ComponentKeys.OptiCompanion, target.Key, null);
+            DockPanel.SetDock(_companionCombo, Dock.Right);
+            line.Children.Add(_companionCombo);
+
+            _companionCheck = new CheckBox
+            {
+                Style = Application.Current.TryFindResource("ToggleSwitch") as Style,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _companionCheck.IsChecked = IsInstalledRecognized(scan, ComponentKeys.OptiCompanion);
+            _companionWanted = _companionCheck.IsChecked == true;
+            DockPanel.SetDock(_companionCheck, Dock.Left);
+            line.Children.Add(_companionCheck);
+
+            var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            var nameRow = new StackPanel { Orientation = Orientation.Horizontal };
+            var companionUrl = ExternalLinks.ComponentUrl(ComponentCatalog.OptiCompanion);
+            var nameLink = LinkButton(T("component." + ComponentKeys.OptiCompanion), 13, delegate { ExternalLinks.OpenUrl(companionUrl); }, new Thickness(4, 1, 4, 1), new Thickness(-4, 0, 0, 0));
+            nameLink.VerticalAlignment = VerticalAlignment.Center;
+            nameLink.ToolTip = companionUrl;
+            nameRow.Children.Add(nameLink);
+            var badge = new Border { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(6, 1, 6, 1), CornerRadius = new CornerRadius(4) };
+            badge.SetResourceReference(Border.StyleProperty, "BadgeBorder");
+            badge.Child = Lbl(T("install.companion.optionalTag"), "FaintText");
+            nameRow.Children.Add(badge);
+            info.Children.Add(nameRow);
+
+            _companionStatus = CreateStatusLine();
+            info.Children.Add(_companionStatus);
+            _companionWarn = CreateWarnLine();
+            info.Children.Add(_companionWarn);
+            line.Children.Add(info);
+            stack.Children.Add(line);
+
+            var footnote = Lbl("", "FaintText", new Thickness(0, 0, 0, 12));
+            footnote.Inlines.Add(new Run(T("install.companion.hint")));
+            var learnMore = new Hyperlink(new Run(T("install.companion.learnMore")));
+            var linkStyle = Application.Current.TryFindResource("StandaloneLink") as Style;
+            if (linkStyle != null) learnMore.Style = linkStyle;
+            learnMore.Click += OnCompanionLearnMoreClick;
+            footnote.Inlines.Add(learnMore);
+            stack.Children.Add(footnote);
+
+            _companionCheck.Checked += delegate { OnCompanionCheckChanged(); };
+            _companionCheck.Unchecked += delegate { OnCompanionCheckChanged(); };
+
+            group.Child = stack;
+            return group;
+        }
+
+        void ApplyCompanionVisibility()
+        {
+            bool mfgOn = _mfgCheck != null && _mfgCheck.IsChecked == true;
+            if (_companionGroup != null) _companionGroup.Visibility = mfgOn ? Visibility.Visible : Visibility.Collapsed;
+            if (_companionCheck != null)
+            {
+                bool want = mfgOn && _companionWanted;
+                if (_companionCheck.IsChecked != want)
                 {
-                    _companionPreview.Text += "\n" + T("install.companion.versionMismatch", expected, rel.Tag);
+                    _suppressCompanionToggle = true;
+                    _companionCheck.IsChecked = want;
+                    _suppressCompanionToggle = false;
                 }
             }
-            if (string.Equals(rel.Tag, "mfgunlocker-v1.7.0", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(rel.Tag, "mfgunlocker-v1.7.1", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(rel.Tag, "mfgunlocker-v1.7.2", StringComparison.OrdinalIgnoreCase))
+        }
+
+        void OnMfgCheckChanged()
+        {
+            bool mfgOn = _mfgCheck != null && _mfgCheck.IsChecked == true;
+            if (!mfgOn && _companionCheck != null) _companionWanted = _companionCheck.IsChecked == true;
+            ApplyCompanionVisibility();
+            UpdateInstallState();
+        }
+
+        void OnCompanionCheckChanged()
+        {
+            if (!_suppressCompanionToggle && _companionCheck != null) _companionWanted = _companionCheck.IsChecked == true;
+            UpdateInstallState();
+        }
+
+        void OnCompanionLearnMoreClick(object sender, RoutedEventArgs e)
+        {
+            string[] headings =
             {
-                _companionPreview.Text += "\n" + T("install.companion.deprecatedHint");
-            }
+                T("install.companion.detail.diffHeading"),
+                T("install.companion.detail.installHeading")
+            };
+            string[] bodies =
+            {
+                T("install.companion.detail.diffBody"),
+                T("install.companion.detail.installBody")
+            };
+            Dialogs.ShowSections(this, T("component." + ComponentKeys.OptiCompanion), T("install.companion.detail.intro"), headings, bodies);
         }
 
         void UpdateInstallState()
