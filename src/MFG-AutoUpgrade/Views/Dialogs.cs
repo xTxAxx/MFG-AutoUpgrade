@@ -255,7 +255,7 @@ namespace MFG.AutoUpgrade.UI
         }
 
         /// <summary>Message dialog with an intro paragraph followed by heading/body sections (used by the companion OptiScaler explanation).</summary>
-        public static void ShowSections(Window owner, string title, string intro, string[] headings, string[] bodies)
+        public static void ShowSections(Window owner, string title, string intro, string[] headings, string[] bodies, string footerText = null, string linkText = null, string linkUrl = null)
         {
             var i18n = App.Services.I18n;
             var window = CreateWindow(owner, title, 560);
@@ -279,6 +279,24 @@ namespace MFG.AutoUpgrade.UI
                     body.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
                     panel.Children.Add(body);
                 }
+            }
+            if (!string.IsNullOrEmpty(footerText) || (!string.IsNullOrEmpty(linkText) && !string.IsNullOrEmpty(linkUrl)))
+            {
+                var footer = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12.5, LineHeight = 20, Margin = new Thickness(0, 14, 0, 0) };
+                footer.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
+                if (!string.IsNullOrEmpty(footerText)) footer.Inlines.Add(new Run(footerText));
+                if (!string.IsNullOrEmpty(linkText) && !string.IsNullOrEmpty(linkUrl))
+                {
+                    if (!string.IsNullOrEmpty(footerText)) footer.Inlines.Add(new Run(" "));
+                    var link = new Hyperlink(new Run(linkText));
+                    var linkStyle = Application.Current != null ? Application.Current.TryFindResource("StandaloneLink") as Style : null;
+                    if (linkStyle != null) link.Style = linkStyle;
+                    link.ToolTip = linkUrl;
+                    var url = linkUrl;
+                    link.Click += delegate { ExternalLinks.OpenUrl(url); };
+                    footer.Inlines.Add(link);
+                }
+                panel.Children.Add(footer);
             }
             var ok = MakeButton(i18n.T("dialog.ok"), true);
             ok.Click += delegate { window.Close(); };
@@ -408,7 +426,7 @@ namespace MFG.AutoUpgrade.UI
             return row;
         }
 
-        static Border BuildComponentCard(I18n i18n, PlannedComponent comp, string root, bool expanded)
+        static Border BuildComponentCard(I18n i18n, PlannedComponent comp, string root)
         {
             var removals = new List<ConflictAction>();
             var replaces = new List<ConflictAction>();
@@ -508,7 +526,7 @@ namespace MFG.AutoUpgrade.UI
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round,
                 StrokeLineJoin = PenLineJoin.Round,
-                Data = expanded ? UiAttach.ChevronUpGlyph : UiAttach.ChevronDownGlyph
+                Data = UiAttach.ChevronDownGlyph
             };
             chevron.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "ThemeMuted");
             right.Children.Add(chevron);
@@ -518,7 +536,7 @@ namespace MFG.AutoUpgrade.UI
             header.Child = headGrid;
             stack.Children.Add(header);
 
-            var body = new StackPanel { Margin = new Thickness(16, 0, 16, 12), Visibility = expanded ? Visibility.Visible : Visibility.Collapsed };
+            var body = new StackPanel { Margin = new Thickness(16, 0, 16, 12), Visibility = Visibility.Collapsed };
             foreach (var action in removals) body.Children.Add(BuildActionRow(i18n, action, root));
             foreach (var action in replaces) body.Children.Add(BuildActionRow(i18n, action, root));
             foreach (var action in writes) body.Children.Add(BuildActionRow(i18n, action, root));
@@ -581,7 +599,7 @@ namespace MFG.AutoUpgrade.UI
                 {
                     if (!conflict.Optional) requiredPaths.Add(conflict.Path);
                 }
-                panel.Children.Add(BuildComponentCard(i18n, comp, targetRoot, i == 0));
+                panel.Children.Add(BuildComponentCard(i18n, comp, targetRoot));
             }
 
             // Manual/unknown items do not belong to any single component, so they are listed in their own card at the bottom.

@@ -179,6 +179,15 @@
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
   </Style>
+  <Style x:Key="AccentSoftButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+    <Setter Property="Background" Value="{DynamicResource ThemeAccentSoft}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentBorder}"/>
+    <Setter Property="Foreground" Value="{DynamicResource ThemeAccentText}"/>
+    <Setter Property="Height" Value="24"/>
+    <Setter Property="Padding" Value="10,0"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+  </Style>
   <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>

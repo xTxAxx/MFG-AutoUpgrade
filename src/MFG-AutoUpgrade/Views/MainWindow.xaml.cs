@@ -57,7 +57,8 @@ namespace MFG.AutoUpgrade.UI
         TextBlock _mfgStatus, _fmStatus, _xefgStatus, _companionStatus;
         TextBlock _mfgWarn, _fmWarn, _xefgWarn, _companionWarn;
         Border _companionGroup;
-        Button _upgradeAllButton;
+        Button _upgradeAllButton, _releasesRefreshButton;
+        TextBlock _installSubheading;
         Button _installButton, _cancelInstallButton, _restoreButton;
         ProgressBar _progressBar;
         TextBlock _progressText;
@@ -221,6 +222,19 @@ namespace MFG.AutoUpgrade.UI
             Status(T("status.refreshing"));
             await LoadReleasesAsync();
             Status(T("status.refreshed"));
+        }
+
+        void ApplyReleasesLoadingVisual()
+        {
+            if (_releasesRefreshButton != null)
+            {
+                _releasesRefreshButton.IsEnabled = !_releasesLoading;
+                _releasesRefreshButton.ToolTip = T(_releasesLoading ? "status.refreshing" : "btn.refreshReleases");
+            }
+            if (_installSubheading != null)
+            {
+                _installSubheading.Text = T(_releasesLoading ? "install.subheadingRefreshing" : "install.subheading");
+            }
         }
 
         async         void OnSettingsClick(object sender, RoutedEventArgs e)
@@ -562,7 +576,6 @@ namespace MFG.AutoUpgrade.UI
             foreach (var rel in filtered)
             {
                 var display = rel.Tag;
-                if (rel.Prerelease) display += "  ·  " + T("release.prerelease");
                 if (rel.PublishedAt > DateTimeOffset.MinValue) display += "  ·  " + rel.PublishedAt.ToLocalTime().ToString("yyyy-MM-dd");
                 combo.Items.Add(new ComboEntry(display, rel));
             }
@@ -596,6 +609,7 @@ namespace MFG.AutoUpgrade.UI
         {
             if (_releasesLoading) return;
             _releasesLoading = true;
+            ApplyReleasesLoadingVisual();
             _releaseErrors.Clear();
             var cts = new CancellationTokenSource();
             _releaseCts = cts;
@@ -624,6 +638,7 @@ namespace MFG.AutoUpgrade.UI
             {
                 _releasesLoading = false;
                 _releaseCts = null;
+                ApplyReleasesLoadingVisual();
                 if (!_closing) await RefreshLocalAsync();
             }
         }
@@ -1046,6 +1061,8 @@ namespace MFG.AutoUpgrade.UI
             _mfgStatus = _fmStatus = _xefgStatus = _companionStatus = null;
             _mfgWarn = _fmWarn = _xefgWarn = _companionWarn = null;
             _upgradeAllButton = null;
+            _releasesRefreshButton = null;
+            _installSubheading = null;
             _installButton = _cancelInstallButton = _restoreButton = null;
             _progressBar = null;
             _progressText = null;
@@ -1402,7 +1419,7 @@ namespace MFG.AutoUpgrade.UI
             card.Margin = new Thickness(0, 0, 0, 14);
             var stack = new StackPanel();
             var headerRow = new DockPanel();
-            var releasesRefreshButton = new Button
+            _releasesRefreshButton = new Button
             {
                 Width = 28,
                 Height = 24,
@@ -1410,23 +1427,20 @@ namespace MFG.AutoUpgrade.UI
                 VerticalAlignment = VerticalAlignment.Center
             };
             var iconButtonStyle = Application.Current.TryFindResource("IconButton") as Style;
-            if (iconButtonStyle != null) releasesRefreshButton.Style = iconButtonStyle;
-            UiAttach.SetIcon(releasesRefreshButton, UiAttach.RefreshGlyph);
-            releasesRefreshButton.Click += OnReleasesRefreshClick;
-            DockPanel.SetDock(releasesRefreshButton, Dock.Right);
-            headerRow.Children.Add(releasesRefreshButton);
+            if (iconButtonStyle != null) _releasesRefreshButton.Style = iconButtonStyle;
+            UiAttach.SetIcon(_releasesRefreshButton, UiAttach.RefreshGlyph);
+            _releasesRefreshButton.Click += OnReleasesRefreshClick;
+            DockPanel.SetDock(_releasesRefreshButton, Dock.Right);
+            headerRow.Children.Add(_releasesRefreshButton);
             _upgradeAllButton = new Button
             {
-                Content = T("upgrade.button"),
+                Content = T("upgrade.buttonCount", "0"),
                 ToolTip = T("upgrade.tooltip"),
-                Height = 24,
-                MinHeight = 0,
-                Padding = new Thickness(10, 0, 10, 0),
-                FontSize = 11.5,
                 Margin = new Thickness(0, 0, 4, 0),
-                VerticalAlignment = VerticalAlignment.Center
+                VerticalAlignment = VerticalAlignment.Center,
+                Visibility = Visibility.Collapsed
             };
-            var upgradeStyle = Application.Current.TryFindResource("GhostButton") as Style;
+            var upgradeStyle = Application.Current.TryFindResource("AccentSoftButton") as Style;
             if (upgradeStyle != null) _upgradeAllButton.Style = upgradeStyle;
             _upgradeAllButton.Click += OnUpgradeAllClick;
             DockPanel.SetDock(_upgradeAllButton, Dock.Right);
@@ -1435,7 +1449,9 @@ namespace MFG.AutoUpgrade.UI
             headingBlock.VerticalAlignment = VerticalAlignment.Center;
             headerRow.Children.Add(headingBlock);
             stack.Children.Add(headerRow);
-            stack.Children.Add(Lbl(T("install.subheading"), "CaptionText", new Thickness(0, 3, 0, 10)));
+            _installSubheading = Lbl(T("install.subheading"), "CaptionText", new Thickness(0, 3, 0, 10));
+            stack.Children.Add(_installSubheading);
+            ApplyReleasesLoadingVisual();
 
             if (_releaseErrors.Count > 0)
             {
@@ -1955,7 +1971,9 @@ namespace MFG.AutoUpgrade.UI
                 T("install.companion.detail.diffBody"),
                 T("install.companion.detail.installBody")
             };
-            Dialogs.ShowSections(this, T("component." + ComponentKeys.OptiCompanion), T("install.companion.detail.intro"), headings, bodies);
+            var companionUrl = ExternalLinks.ComponentUrl(ComponentCatalog.OptiCompanion);
+            Dialogs.ShowSections(this, T("component." + ComponentKeys.OptiCompanion), T("install.companion.detail.intro"), headings, bodies,
+                T("install.companion.detail.moreInfo"), companionUrl, companionUrl);
         }
 
         void UpdateInstallState()
@@ -1991,8 +2009,27 @@ namespace MFG.AutoUpgrade.UI
                     || SelectedDiffersFromInstalled(_companionCheck, _companionCombo, ComponentKeys.OptiCompanion);
             }
             _installButton.Content = T(hasVersionChange ? "install.updateButton" : "install.button");
-            if (_upgradeAllButton != null) _upgradeAllButton.IsEnabled = true;
+            int updateCount = CountAvailableUpdates();
+            if (_upgradeAllButton != null)
+            {
+                bool showUpgrade = updateCount > 0;
+                _upgradeAllButton.Visibility = showUpgrade ? Visibility.Visible : Visibility.Collapsed;
+                _upgradeAllButton.IsEnabled = showUpgrade;
+                if (showUpgrade) _upgradeAllButton.Content = T("upgrade.buttonCount", updateCount.ToString());
+            }
             if (_restoreButton != null) _restoreButton.IsEnabled = !_busy;
+        }
+
+        int CountAvailableUpdates()
+        {
+            int count = 0;
+            string tag;
+            if (ShouldShowUpdate(ComponentKeys.MfgUnlocker, out tag)) count++;
+            if (ShouldShowUpdate(ComponentKeys.DlssgToXefg, out tag)) count++;
+            if (ShouldShowUpdate(ComponentKeys.XefgAco, out tag)) count++;
+            // The companion row is hidden while MFG Unlocker is switched off, so it must not be counted then.
+            if (_mfgCheck != null && _mfgCheck.IsChecked == true && ShouldShowUpdate(ComponentKeys.OptiCompanion, out tag)) count++;
+            return count;
         }
 
         bool SelectedDiffersFromInstalled(CheckBox check, ComboBox combo, string componentKey)

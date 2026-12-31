@@ -40,7 +40,6 @@
 
   "version.manual": "手动 / 未知",
   "version.unknown": "未知",
-  "release.prerelease": "预发布",
 
   "redotter.none": "未选择",
   "redotter.noneHint": "尚未选择 RedOtter.exe，请点击下方按钮选择。",
@@ -109,9 +108,10 @@
 
   "install.heading": "安装 / 更新 MFG 组件",
   "install.subheading": "选择要安装的组件和版本。三个插件可同时安装，进入游戏后在 OptiScaler 中切换要使用的多帧生成插件。",
+  "install.subheadingRefreshing": "正在刷新版本列表…",
   "install.installedHint": "已安装 {0}",
   "install.noReleases": "无法获取 {0} 的版本列表，请点击安装区域右上角的刷新按钮重试。",
-  "upgrade.button": "一键升级",
+  "upgrade.buttonCount": "一键升级 · {0} 项",
   "upgrade.tooltip": "将全部组件切换到最新版本并开始安装",
   "update.availableHint": "可更新到 {0}",
   "update.app.available": "新版本 {0}",
@@ -136,6 +136,7 @@
   "install.companion.detail.diffBody": "1. 游戏运行中可直接切换 FG Input / FG Output，无需重启（切换时可能卡 1-5 秒；Vulkan 游戏和部分场景仍需重启）。\n2. 新增 PlugIn FG 输入，不支持 DLSS / FSR 的游戏也能使用超分 / 帧生成。\n3. 带上游尚未合并的修复，例如 DX11 开启 FG 时崩溃、部分 Vulkan 游戏检测不到 NGX 扩展、开启 V-Sync 时 XeFG Dynamic 卡在 3 倍。",
   "install.companion.detail.installHeading": "安装时会发生什么",
   "install.companion.detail.installBody": "会替换当前 OptiScaler 本体（RedOtter 目录中的 OptiScaler.dll，或游戏的代理 DLL）。替换前会先备份官方原版，之后可随时还原。\n建议与 MFG Unlocker 版本对应，例如 1.8.2 搭配 mfgunlocker-v1.8.2。",
+  "install.companion.detail.moreInfo": "更多详细内容请自行到项目主页查看：",
   "install.companion.versionMismatch": "建议配套 OptiScaler 与 MFG Unlocker 版本一致：当前选择的 MFG Unlocker 对应 {0}，所选配套版本为 {1}。",
   "install.companion.deprecatedHint": "注意：上游已将此配套版本标记为弃用，仅保留部分旧功能。",
   "install.button": "安装所选",
