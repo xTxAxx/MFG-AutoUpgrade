@@ -1793,7 +1793,11 @@ namespace MFG.AutoUpgrade.UI
 
         void UpdatePluginRowState(TextBlock status, TextBlock warn, string componentKey, ComboBox combo)
         {
-            RenderStatusLine(status, T("install.installedHint", PluginInstalledHint(componentKey)), componentKey);
+            var hint = PluginInstalledHint(componentKey);
+            var statusText = string.Equals(hint, T("status.notInstalled"), StringComparison.Ordinal)
+                ? hint
+                : T("install.installedHint", hint);
+            RenderStatusLine(status, statusText, componentKey);
             var rel = SelectedReleaseInfo(combo);
             if (rel == null)
             {
