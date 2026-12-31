@@ -224,6 +224,13 @@
   "settings.save": "保存",
 
   "dialog.close": "关闭",
+  "dialog.notice.title": "开源项目声明",
+  "dialog.notice.intro": "MFG AutoUpgrade 是一个完全免费、开源的辅助工具，代码与发布版本均托管在 GitHub：",
+  "dialog.notice.scope": "本工具仅负责为通过 RedOtter 以 OptiScaler 模式安装过的游戏安装、更新和还原多帧生成插件，不包含任何游戏文件或第三方二进制，也不是 RedOtter 或下列项目的官方产品。",
+  "dialog.notice.related": "相关开源项目：",
+  "dialog.notice.footer": "如果你是通过付费渠道获得本工具的，请立即申请退款。感谢上述项目的作者与贡献者。",
+  "dialog.notice.dontShowAgain": "不再提示",
+  "dialog.notice.ok": "我已知晓",
   "dialog.ok": "确定",
   "dialog.cancel": "取消",
   "dialog.confirm": "确定",

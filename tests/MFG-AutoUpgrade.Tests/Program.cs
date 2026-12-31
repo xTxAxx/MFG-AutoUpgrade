@@ -145,6 +145,7 @@ namespace MFG.AutoUpgrade.Tests
                     ProxyScope = "download",
                     ManualProxy = "http://127.0.0.1:7890",
                     AutoCheckUpdates = false,
+                    HideOpenSourceNotice = true,
                     Window = new WindowPlacement { Left = 10, Top = 20, Width = 1240, Height = 800, Maximized = false }
                 };
                 SettingsStore.Save(file, data, null);
@@ -155,6 +156,7 @@ namespace MFG.AutoUpgrade.Tests
                 AssertEqual("manual", loaded.ProxyMode, "proxy mode");
                 AssertEqual("download", loaded.ProxyScope, "proxy scope round-trip");
                 Assert(!loaded.AutoCheckUpdates, "auto check updates round-trip");
+                Assert(loaded.HideOpenSourceNotice, "hide open-source notice round-trip");
                 Assert(loaded.Window != null && loaded.Window.Width == 1240, "window placement");
                 Assert(!File.ReadAllBytes(file).Take(3).SequenceEqual(new byte[] { 0xEF, 0xBB, 0xBF }), "no BOM");
 
@@ -164,6 +166,7 @@ namespace MFG.AutoUpgrade.Tests
                 AssertEqual("all", fallback.ProxyScope, "proxy scope defaults to all");
                 Assert(fallback.AutoCheckUpdates, "auto check updates defaults to true");
                 AssertEqual("all", SettingsStore.NormalizeProxyScope("bogus"), "invalid proxy scope falls back to all");
+                Assert(!fallback.HideOpenSourceNotice, "open-source notice shows by default after corrupt fallback");
                 Assert(Directory.GetFiles(dir, "settings.json.corrupt-*").Length == 1, "corrupt backup created");
 
                 Assert(SettingsStore.IsValidManualProxy("http://127.0.0.1:7890"), "valid manual proxy");

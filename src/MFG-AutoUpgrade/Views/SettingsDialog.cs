@@ -77,6 +77,7 @@ namespace MFG.AutoUpgrade.UI
                 ProxyScope = s.ProxyScope,
                 ManualProxy = s.ManualProxy,
                 AutoCheckUpdates = s.AutoCheckUpdates,
+                HideOpenSourceNotice = s.HideOpenSourceNotice,
                 Window = s.Window
             };
         }

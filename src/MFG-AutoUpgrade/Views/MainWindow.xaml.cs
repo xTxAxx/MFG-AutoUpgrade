@@ -81,6 +81,15 @@ namespace MFG.AutoUpgrade.UI
             _initialized = true;
             LoadCachedReleases();
             await RefreshLocalAsync();
+            if (!_closing && !_svc.Settings.HideOpenSourceNotice)
+            {
+                var dontShowAgain = Dialogs.ShowOpenSourceNotice(this, _t);
+                if (dontShowAgain)
+                {
+                    _svc.Settings.HideOpenSourceNotice = true;
+                    _svc.SaveSettings();
+                }
+            }
             if (_svc.Settings.AutoCheckUpdates)
             {
                 _ = LoadReleasesAsync();

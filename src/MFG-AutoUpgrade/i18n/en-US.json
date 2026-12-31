@@ -224,6 +224,13 @@
   "settings.save": "Save",
 
   "dialog.close": "Close",
+  "dialog.notice.title": "Open-source notice",
+  "dialog.notice.intro": "MFG AutoUpgrade is a completely free, open-source tool. Its source code and releases are hosted on GitHub:",
+  "dialog.notice.scope": "This tool only installs, updates and restores frame-generation plugins for games installed through RedOtter in OptiScaler mode. It contains no game files or third-party binaries, and it is not an official product of RedOtter or the projects listed below.",
+  "dialog.notice.related": "Related open-source projects:",
+  "dialog.notice.footer": "If you obtained this tool through a paid channel, request a refund immediately. Thanks to the authors and contributors of the projects above.",
+  "dialog.notice.dontShowAgain": "Don't show again",
+  "dialog.notice.ok": "I understand",
   "dialog.ok": "OK",
   "dialog.cancel": "Cancel",
   "dialog.confirm": "OK",

@@ -181,6 +181,61 @@ namespace MFG.AutoUpgrade.UI
             return panel;
         }
 
+        public static bool ShowOpenSourceNotice(Window owner, I18n i18n)
+        {
+            var window = CreateWindow(owner, i18n.T("dialog.notice.title"), 620);
+            var panel = new StackPanel { Margin = new Thickness(20, 16, 20, 16) };
+            panel.Children.Add(Label(i18n.T("dialog.notice.intro"), "BodyText", new Thickness(0, 0, 0, 6)));
+            panel.Children.Add(NoticeLinkLine(null, ExternalLinks.ProjectUrl));
+            panel.Children.Add(Label(i18n.T("dialog.notice.scope"), "BodyText", new Thickness(0, 10, 0, 10)));
+            panel.Children.Add(Label(i18n.T("dialog.notice.related"), "RowTitleText", new Thickness(0, 0, 0, 6)));
+            panel.Children.Add(NoticeLinkLine("RedOtter", ExternalLinks.RedOtterUrl));
+            panel.Children.Add(NoticeLinkLine("MFG Unlocker", ExternalLinks.ComponentUrl(ComponentCatalog.MfgUnlocker)));
+            panel.Children.Add(NoticeLinkLine("dlssg-to-xefg", ExternalLinks.ComponentUrl(ComponentCatalog.DlssgToXefg)));
+            panel.Children.Add(NoticeLinkLine("XeFG Native ACO", ExternalLinks.ComponentUrl(ComponentCatalog.XefgAco)));
+            panel.Children.Add(NoticeLinkLine(i18n.T("component." + ComponentKeys.OptiCompanion), ExternalLinks.ComponentUrl(ComponentCatalog.OptiCompanion)));
+            panel.Children.Add(Label(i18n.T("dialog.notice.footer"), "CaptionText", new Thickness(0, 10, 0, 0)));
+
+            var dontShow = false;
+            var footer = new DockPanel { LastChildFill = false };
+            var toggle = new CheckBox
+            {
+                IsChecked = false,
+                Style = Application.Current != null ? Application.Current.TryFindResource("ToggleSwitch") as Style : null,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var toggleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            toggleRow.Children.Add(toggle);
+            var toggleLabel = Label(i18n.T("dialog.notice.dontShowAgain"), "BodyText");
+            toggleLabel.VerticalAlignment = VerticalAlignment.Center;
+            toggleRow.Children.Add(toggleLabel);
+            DockPanel.SetDock(toggleRow, Dock.Left);
+            footer.Children.Add(toggleRow);
+            var ok = MakeButton(i18n.T("dialog.notice.ok"), true, 110);
+            ok.Click += delegate { dontShow = toggle.IsChecked == true; window.Close(); };
+            DockPanel.SetDock(ok, Dock.Right);
+            footer.Children.Add(ok);
+            SetContent(window, panel, footer);
+            window.ShowDialog();
+            return dontShow;
+        }
+
+        static TextBlock NoticeLinkLine(string label, string url)
+        {
+            var block = new TextBlock { Margin = new Thickness(0, 0, 0, 4), TextWrapping = TextWrapping.Wrap };
+            block.SetResourceReference(TextBlock.ForegroundProperty, "ThemeInk");
+            if (!string.IsNullOrEmpty(label)) block.Inlines.Add(new Run(label + "  "));
+            var run = new Run(url);
+            var link = new Hyperlink(run);
+            var style = Application.Current != null ? Application.Current.TryFindResource("StandaloneLink") as Style : null;
+            if (style != null) link.Style = style;
+            link.ToolTip = url;
+            link.Click += delegate { ExternalLinks.OpenUrl(url); };
+            block.Inlines.Add(link);
+            return block;
+        }
+
         public static void ShowMessage(Window owner, string title, string message, bool error = false)
         {
             var i18n = App.Services.I18n;
