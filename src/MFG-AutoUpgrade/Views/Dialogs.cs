@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -24,10 +25,16 @@ namespace MFG.AutoUpgrade.UI
 
     public class ResultRow
     {
-        public string Label = "";
-        public bool Success;
+        public string Title = "";
+        public string Tag = "";
+        public string Status = "";
+        public string Detail = "";
+        public string Path = "";
+        public string FullPath = "";
+        public string PathLabel = "";
+        public bool Success = true;
         public bool Skipped;
-        public string Text = "";
+        public bool Foldable;
     }
 
     /// <summary>Custom borderless modal dialogs following the RedOtter visual language.</summary>
@@ -327,17 +334,223 @@ namespace MFG.AutoUpgrade.UI
 
         // ------------------------------------------------------------------ conflict confirm
 
+        sealed class ConflictAction
+        {
+            public string Kind; // remove | write | replace
+            public string Path;
+            public bool IsDirectory;
+            public ConflictAction(string kind, string path, bool isDirectory) { Kind = kind; Path = path; IsDirectory = isDirectory; }
+        }
+
+        internal static string PathUnderRoot(string root, string fullPath)
+        {
+            if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(fullPath)) return fullPath;
+            var trimmedRoot = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (trimmedRoot.Length > 0
+                && fullPath.Length > trimmedRoot.Length
+                && fullPath.StartsWith(trimmedRoot, StringComparison.OrdinalIgnoreCase)
+                && (fullPath[trimmedRoot.Length] == Path.DirectorySeparatorChar || fullPath[trimmedRoot.Length] == Path.AltDirectorySeparatorChar))
+            {
+                return fullPath.Substring(trimmedRoot.Length + 1);
+            }
+            return fullPath;
+        }
+
+        static DockPanel BuildTargetRootLine(I18n i18n, string root)
+        {
+            var line = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+            var label = Label(i18n.T("dialog.conflict.targetRoot"), "FaintText");
+            label.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(label, Dock.Left);
+            line.Children.Add(label);
+            var path = Label(root, "MonoText", new Thickness(8, 0, 0, 0));
+            path.VerticalAlignment = VerticalAlignment.Center;
+            line.Children.Add(path);
+            return line;
+        }
+
+        static Grid BuildActionRow(I18n i18n, ConflictAction action, string root)
+        {
+            string labelKey = action.Kind == "remove" ? "dialog.conflict.opRemove" : action.Kind == "replace" ? "dialog.conflict.opReplace" : "dialog.conflict.opWrite";
+            string colorKey = action.Kind == "write" ? "ThemeSuccess" : "ThemeWarning";
+            var row = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var tag = new TextBlock { Text = i18n.T(labelKey), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Top };
+            tag.SetResourceReference(TextBlock.ForegroundProperty, colorKey);
+            Grid.SetColumn(tag, 0);
+            row.Children.Add(tag);
+
+            var display = PathUnderRoot(root, action.Path);
+            if (action.IsDirectory && display.Length > 0 && display[display.Length - 1] != '\\' && display[display.Length - 1] != '/') display += "\\";
+            var trimmed = display.TrimEnd('\\', '/');
+            var cut = trimmed.LastIndexOfAny(new[] { '\\', '/' });
+            var dirPart = cut >= 0 ? display.Substring(0, cut + 1) : "";
+            var namePart = cut >= 0 ? display.Substring(cut + 1) : display;
+
+            var text = new TextBlock
+            {
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Top,
+                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                ToolTip = action.Path
+            };
+            var dirRun = new Run(dirPart);
+            dirRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeMuted");
+            var nameRun = new Run(namePart);
+            nameRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeInk");
+            text.Inlines.Add(dirRun);
+            text.Inlines.Add(nameRun);
+            Grid.SetColumn(text, 1);
+            row.Children.Add(text);
+            return row;
+        }
+
+        static Border BuildComponentCard(I18n i18n, PlannedComponent comp, string root, bool expanded)
+        {
+            var removals = new List<ConflictAction>();
+            var replaces = new List<ConflictAction>();
+            var writes = new List<ConflictAction>();
+            string oldVersion = "";
+            string differentOldVersion = "";
+            var binaryReplace = false;
+            foreach (var conflict in comp.Conflicts)
+            {
+                if (conflict.Optional) continue;
+                if (!string.IsNullOrEmpty(conflict.ExistingVersion))
+                {
+                    if (string.IsNullOrEmpty(oldVersion)) oldVersion = conflict.ExistingVersion;
+                    if (string.IsNullOrEmpty(differentOldVersion)
+                        && !string.Equals(conflict.ExistingVersion, comp.Tag, StringComparison.OrdinalIgnoreCase))
+                    {
+                        differentOldVersion = conflict.ExistingVersion;
+                    }
+                }
+                if (conflict.Kind == "replace-binary")
+                {
+                    binaryReplace = true;
+                    replaces.Add(new ConflictAction("replace", conflict.Path, conflict.IsDirectory));
+                }
+            }
+            if (!string.IsNullOrEmpty(differentOldVersion)) oldVersion = differentOldVersion;
+            if (!binaryReplace)
+            {
+                var targetReplaced = false;
+                foreach (var conflict in comp.Conflicts)
+                {
+                    if (conflict.Optional) continue;
+                    var sameAsTarget = !string.IsNullOrEmpty(comp.TargetPath)
+                        && string.Equals(conflict.Path, comp.TargetPath, StringComparison.OrdinalIgnoreCase);
+                    if (sameAsTarget)
+                    {
+                        targetReplaced = true;
+                        replaces.Add(new ConflictAction("replace", conflict.Path, conflict.IsDirectory));
+                    }
+                    else
+                    {
+                        removals.Add(new ConflictAction("remove", conflict.Path, conflict.IsDirectory));
+                    }
+                }
+                var isProvider = comp.ComponentKey == ComponentKeys.DlssgToXefg || comp.ComponentKey == ComponentKeys.XefgAco;
+                if (!targetReplaced && !string.IsNullOrEmpty(comp.TargetPath))
+                    writes.Add(new ConflictAction("write", comp.TargetPath, isProvider));
+            }
+
+            var parts = new List<string>();
+            if (removals.Count > 0) parts.Add(i18n.T("dialog.conflict.countRemove", removals.Count.ToString()));
+            if (replaces.Count > 0) parts.Add(i18n.T("dialog.conflict.countReplace", replaces.Count.ToString()));
+            if (writes.Count > 0) parts.Add(i18n.T("dialog.conflict.countWrite", writes.Count.ToString()));
+            var summaryText = string.Join(" · ", parts.ToArray());
+
+            var card = new Border { Margin = new Thickness(0, 0, 0, 8) };
+            card.SetResourceReference(FrameworkElement.StyleProperty, "CardStyle");
+            card.Padding = new Thickness(0);
+            var stack = new StackPanel();
+
+            var header = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, Padding = new Thickness(16, 11, 16, 11) };
+            var headGrid = new Grid();
+            headGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            headGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            headGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var name = Label(i18n.T("component." + comp.ComponentKey), "RowTitleText");
+            name.VerticalAlignment = VerticalAlignment.Center;
+            headGrid.Children.Add(name);
+
+            var version = new TextBlock { Margin = new Thickness(10, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
+            var oldRun = new Run(string.IsNullOrEmpty(oldVersion) ? i18n.T("version.unknown") : oldVersion);
+            oldRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeMuted");
+            var arrowRun = new Run(" → ");
+            arrowRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeFaint");
+            var newRun = new Run(comp.Tag);
+            newRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeAccentText");
+            newRun.FontWeight = FontWeights.SemiBold;
+            version.Inlines.Add(oldRun);
+            version.Inlines.Add(arrowRun);
+            version.Inlines.Add(newRun);
+            Grid.SetColumn(version, 1);
+            headGrid.Children.Add(version);
+
+            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var summary = new TextBlock { Text = summaryText, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+            summary.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
+            right.Children.Add(summary);
+            var chevron = new System.Windows.Shapes.Path
+            {
+                Width = 16,
+                Height = 16,
+                Stretch = Stretch.None,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 0, 0),
+                StrokeThickness = 1.25,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Data = expanded ? UiAttach.ChevronUpGlyph : UiAttach.ChevronDownGlyph
+            };
+            chevron.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "ThemeMuted");
+            right.Children.Add(chevron);
+            Grid.SetColumn(right, 2);
+            headGrid.Children.Add(right);
+
+            header.Child = headGrid;
+            stack.Children.Add(header);
+
+            var body = new StackPanel { Margin = new Thickness(16, 0, 16, 12), Visibility = expanded ? Visibility.Visible : Visibility.Collapsed };
+            foreach (var action in removals) body.Children.Add(BuildActionRow(i18n, action, root));
+            foreach (var action in replaces) body.Children.Add(BuildActionRow(i18n, action, root));
+            foreach (var action in writes) body.Children.Add(BuildActionRow(i18n, action, root));
+            if (comp.ComponentKey == ComponentKeys.OptiCompanion)
+            {
+                var warn = Label(i18n.T("companion.replaceWarning"), "CaptionText", new Thickness(0, 8, 0, 0));
+                warn.SetResourceReference(TextBlock.ForegroundProperty, "ThemeWarning");
+                body.Children.Add(warn);
+            }
+            stack.Children.Add(body);
+
+            card.Child = stack;
+            header.MouseLeftButtonUp += delegate
+            {
+                var open = body.Visibility != Visibility.Visible;
+                body.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                chevron.Data = open ? UiAttach.ChevronUpGlyph : UiAttach.ChevronDownGlyph;
+            };
+            return card;
+        }
+
         public static ConflictDialogResult ShowConflictDialog(Window owner, InstallPlan plan, I18n i18n)
         {
             var window = CreateWindow(owner, i18n.T("dialog.conflict.title"), 680);
             var panel = new StackPanel { Margin = new Thickness(20, 16, 20, 16) };
-            panel.Children.Add(Label(i18n.T("dialog.conflict.intro"), "BodyText", new Thickness(0, 0, 0, 12)));
 
             var optionalBoxes = new List<KeyValuePair<CheckBox, string>>();
             var optionalConflicts = new List<ConflictItem>();
             var seenOptional = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var requiredPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+            var shownComponents = new List<PlannedComponent>();
             foreach (var comp in plan.Components)
             {
                 if (comp.Action != "install" || comp.ErrorKey != null || comp.Conflicts.Count == 0) continue;
@@ -353,43 +566,22 @@ namespace MFG.AutoUpgrade.UI
                         hasRequiredConflict = true;
                     }
                 }
-                if (!hasRequiredConflict) continue;
+                if (hasRequiredConflict) shownComponents.Add(comp);
+            }
 
-                var card = new Border { Margin = new Thickness(0, 0, 0, 10) };
-                card.SetResourceReference(FrameworkElement.StyleProperty, "CardStyle");
-                var stack = new StackPanel();
-                stack.Children.Add(Label(i18n.T("component." + comp.ComponentKey) + "  ->  " + comp.Tag, "RowTitleText"));
-                var targetText = comp.Conflicts[0].Kind == "replace-binary" ? comp.Conflicts[0].Path : comp.TargetPath;
-                stack.Children.Add(Label(targetText, "MonoText", new Thickness(0, 4, 0, 6)));
+            panel.Children.Add(Label(i18n.T("dialog.conflict.intro", shownComponents.Count.ToString()), "BodyText", new Thickness(0, 0, 0, 10)));
+
+            var targetRoot = plan.Target != null ? plan.Target.Root : null;
+            if (!string.IsNullOrEmpty(targetRoot)) panel.Children.Add(BuildTargetRootLine(i18n, targetRoot));
+
+            for (var i = 0; i < shownComponents.Count; i++)
+            {
+                var comp = shownComponents[i];
                 foreach (var conflict in comp.Conflicts)
                 {
-                    if (conflict.Optional) continue;
-                    requiredPaths.Add(conflict.Path);
-                    string line;
-                    if (conflict.Kind == "replace-binary")
-                    {
-                        var existing = string.IsNullOrEmpty(comp.ExistingVersion) ? i18n.T("version.unknown") : comp.ExistingVersion;
-                        line = i18n.T("dialog.conflict.replaceBinary", existing, comp.Tag);
-                    }
-                    else if (conflict.Kind == "old-provider")
-                    {
-                        line = i18n.T("dialog.conflict.oldProvider", conflict.Path, string.IsNullOrEmpty(conflict.ExistingVersion) ? i18n.T("version.unknown") : conflict.ExistingVersion);
-                    }
-                    else
-                    {
-                        var existing = conflict.ExistingManual ? i18n.T("version.manual") : conflict.ExistingVersion;
-                        line = i18n.T("dialog.conflict.oldAsi", conflict.Path, existing);
-                    }
-                    stack.Children.Add(Label(line, "CaptionText", new Thickness(0, 2, 0, 2)));
+                    if (!conflict.Optional) requiredPaths.Add(conflict.Path);
                 }
-                if (comp.ComponentKey == ComponentKeys.OptiCompanion)
-                {
-                    var warn = Label(i18n.T("companion.replaceWarning"), "CaptionText", new Thickness(0, 6, 0, 0));
-                    warn.SetResourceReference(TextBlock.ForegroundProperty, "ThemeWarning");
-                    stack.Children.Add(warn);
-                }
-                card.Child = stack;
-                panel.Children.Add(card);
+                panel.Children.Add(BuildComponentCard(i18n, comp, targetRoot, i == 0));
             }
 
             // Manual/unknown items do not belong to any single component, so they are listed in their own card at the bottom.
@@ -421,18 +613,20 @@ namespace MFG.AutoUpgrade.UI
             CheckBox updateIniToggle = null;
             if (plan.Target != null && string.Equals(plan.Target.Kind, "game", StringComparison.OrdinalIgnoreCase))
             {
-                var updateIniRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 4) };
+                var updateIniRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 12, 0, 2) };
                 updateIniToggle = new CheckBox
                 {
                     IsChecked = false,
                     Style = Application.Current != null ? Application.Current.TryFindResource("ToggleSwitch") as Style : null,
                     HorizontalAlignment = HorizontalAlignment.Left,
-                    VerticalAlignment = VerticalAlignment.Center
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 1, 0, 0)
                 };
                 updateIniRow.Children.Add(updateIniToggle);
-                var updateIniLabel = Label(i18n.T("dialog.conflict.updateIni"), "BodyText");
-                updateIniLabel.VerticalAlignment = VerticalAlignment.Center;
-                updateIniRow.Children.Add(updateIniLabel);
+                var updateIniText = new StackPanel { Margin = new Thickness(2, 0, 0, 0) };
+                updateIniText.Children.Add(Label(i18n.T("dialog.conflict.updateIni"), "BodyText"));
+                updateIniText.Children.Add(Label(i18n.T("dialog.conflict.updateIniHint"), "FaintText", new Thickness(0, 2, 0, 0)));
+                updateIniRow.Children.Add(updateIniText);
                 panel.Children.Add(updateIniRow);
             }
 
@@ -469,11 +663,76 @@ namespace MFG.AutoUpgrade.UI
 
         // ------------------------------------------------------------------ restore confirm
 
+        static TextBlock BuildMonoPathText(string display, string tooltip)
+        {
+            var trimmed = display.TrimEnd('\\', '/');
+            var cut = trimmed.LastIndexOfAny(new[] { '\\', '/' });
+            var dirPart = cut >= 0 ? display.Substring(0, cut + 1) : "";
+            var namePart = cut >= 0 ? display.Substring(cut + 1) : display;
+            var text = new TextBlock
+            {
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Top,
+                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                ToolTip = string.IsNullOrEmpty(tooltip) ? display : tooltip
+            };
+            var dirRun = new Run(dirPart);
+            dirRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeMuted");
+            var nameRun = new Run(namePart);
+            nameRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeInk");
+            text.Inlines.Add(dirRun);
+            text.Inlines.Add(nameRun);
+            return text;
+        }
+
+        static DockPanel BuildRestorePathLine(I18n i18n, string labelKey, string display, string fullPath)
+        {
+            var line = new DockPanel { Margin = new Thickness(0, 2, 0, 0) };
+            var label = new TextBlock { Text = i18n.T(labelKey), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 8, 0) };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "ThemeFaint");
+            DockPanel.SetDock(label, Dock.Left);
+            line.Children.Add(label);
+            line.Children.Add(BuildMonoPathText(display, fullPath));
+            return line;
+        }
+
+        static void ResolveRestoreItemTitle(RestoreItem item, I18n i18n, out string title, out string version)
+        {
+            if (item.Kind == "provider")
+            {
+                var folder = Path.GetFileName(item.Path.TrimEnd('\\', '/'));
+                var parsed = ComponentNaming.ParseProviderFolder(folder);
+                if (parsed.KnownPattern && !string.IsNullOrEmpty(parsed.ComponentKey))
+                {
+                    title = i18n.T("component." + parsed.ComponentKey);
+                    version = string.IsNullOrEmpty(item.Version) ? (parsed.Tag ?? "") : item.Version;
+                    return;
+                }
+            }
+            if (item.Kind == "mfg-asi" || item.Kind == "mfg-asi-manual")
+            {
+                title = i18n.T("component." + ComponentKeys.MfgUnlocker);
+                version = item.Kind == "mfg-asi" && !string.IsNullOrEmpty(item.Version) ? item.Version : i18n.T("restore.item.manualTag");
+                return;
+            }
+            if (item.Kind == "manual-provider")
+            {
+                title = i18n.T("restore.item.manualProviderTitle");
+                version = i18n.T("restore.item.manualTag");
+                return;
+            }
+            title = Path.GetFileName(item.Path.TrimEnd('\\', '/'));
+            version = "";
+        }
+
         public static RestoreDialogResult ShowRestoreDialog(Window owner, RestorePlan plan, I18n i18n)
         {
             var result = new RestoreDialogResult();
             var window = CreateWindow(owner, i18n.T("restore.dialog.title"), 700);
             var panel = new StackPanel { Margin = new Thickness(20, 16, 20, 16) };
+            var root = plan.Target != null ? plan.Target.Root : null;
+            if (!string.IsNullOrEmpty(root)) panel.Children.Add(BuildTargetRootLine(i18n, root));
 
             var binaryBox = new Border { Margin = new Thickness(0, 0, 0, 10) };
             binaryBox.SetResourceReference(FrameworkElement.StyleProperty, "CardStyle");
@@ -482,9 +741,9 @@ namespace MFG.AutoUpgrade.UI
             binaryStack.Children.Add(heading);
             binaryStack.Children.Add(Label(i18n.T(plan.BinaryMessageKey), "BodyText", new Thickness(0, 0, 0, 4)));
             if (!string.IsNullOrEmpty(plan.TargetBinaryPath))
-                binaryStack.Children.Add(Label(i18n.T("restore.dialog.target", plan.TargetBinaryPath), "MonoText", new Thickness(0, 2, 0, 0)));
+                binaryStack.Children.Add(BuildRestorePathLine(i18n, "restore.dialog.target", PathUnderRoot(root, plan.TargetBinaryPath), plan.TargetBinaryPath));
             if (!string.IsNullOrEmpty(plan.BinarySourcePath) && (plan.BinaryAction == "restore-snapshot" || plan.BinaryAction == "copy-from-redotter"))
-                binaryStack.Children.Add(Label(i18n.T("restore.dialog.source", plan.BinarySourcePath), "MonoText", new Thickness(0, 2, 0, 0)));
+                binaryStack.Children.Add(BuildRestorePathLine(i18n, "restore.dialog.source", PathUnderRoot(root, plan.BinarySourcePath), plan.BinarySourcePath));
 
             CheckBox optionalSnapshotBox = null;
             if (plan.OfferOptionalSnapshot && !string.IsNullOrEmpty(plan.SnapshotPath))
@@ -502,16 +761,50 @@ namespace MFG.AutoUpgrade.UI
                 var itemsBox = new Border { Margin = new Thickness(0, 0, 0, 6) };
                 itemsBox.SetResourceReference(FrameworkElement.StyleProperty, "CardStyle");
                 var itemsStack = new StackPanel();
-                itemsStack.Children.Add(Label(i18n.T("restore.dialog.itemsHeading"), "RowTitleText", new Thickness(0, 0, 0, 6)));
+
+                var headRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+                var count = new TextBlock { Text = i18n.T("restore.dialog.itemsCount", plan.Items.Count.ToString()), FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+                count.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
+                DockPanel.SetDock(count, Dock.Right);
+                headRow.Children.Add(count);
+                headRow.Children.Add(Label(i18n.T("restore.dialog.itemsHeading"), "RowTitleText"));
+                itemsStack.Children.Add(headRow);
+
                 var boxes = new List<KeyValuePair<CheckBox, string>>();
-                foreach (var item in plan.Items)
+                for (var i = 0; i < plan.Items.Count; i++)
                 {
-                    string line;
-                    if (item.Kind == "mfg-asi") line = i18n.T("restore.item.mfgAsi", item.Path, item.Version);
-                    else if (item.Kind == "mfg-asi-manual") line = i18n.T("restore.item.mfgAsiManual", item.Path);
-                    else if (item.Kind == "provider") line = i18n.T("restore.item.provider", item.Path, item.Version);
-                    else line = i18n.T("restore.item.manualProvider", item.Path);
-                    var box = new CheckBox { IsChecked = true, Content = line, Margin = new Thickness(0, 2, 0, 2) };
+                    var item = plan.Items[i];
+                    if (i > 0)
+                    {
+                        var sep = new Border { Height = 1, Margin = new Thickness(0, 4, 0, 4) };
+                        sep.SetResourceReference(Border.BackgroundProperty, "ThemeHairline");
+                        itemsStack.Children.Add(sep);
+                    }
+
+                    string itemTitle, itemVersion;
+                    ResolveRestoreItemTitle(item, i18n, out itemTitle, out itemVersion);
+                    var content = new StackPanel();
+                    var titleLine = new TextBlock { FontSize = 12.5 };
+                    var nameRun = new Run(itemTitle);
+                    nameRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeInk");
+                    nameRun.FontWeight = FontWeights.SemiBold;
+                    titleLine.Inlines.Add(nameRun);
+                    if (!string.IsNullOrEmpty(itemVersion))
+                    {
+                        var verRun = new Run("  " + itemVersion);
+                        verRun.FontSize = 11.5;
+                        verRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeMuted");
+                        titleLine.Inlines.Add(verRun);
+                    }
+                    content.Children.Add(titleLine);
+
+                    var rel = PathUnderRoot(root, item.Path);
+                    if (item.IsDirectory && rel.Length > 0 && rel[rel.Length - 1] != '\\' && rel[rel.Length - 1] != '/') rel += "\\";
+                    var pathText = BuildMonoPathText(rel, item.Path);
+                    pathText.Margin = new Thickness(0, 3, 0, 0);
+                    content.Children.Add(pathText);
+
+                    var box = new CheckBox { IsChecked = true, Content = content };
                     box.SetResourceReference(Control.ForegroundProperty, "ThemeInk");
                     boxes.Add(new KeyValuePair<CheckBox, string>(box, item.Path));
                     itemsStack.Children.Add(box);
@@ -553,33 +846,201 @@ namespace MFG.AutoUpgrade.UI
 
         // ------------------------------------------------------------------ results
 
-        public static void ShowResultsDialog(Window owner, string title, string heading, List<ResultRow> rows, I18n i18n)
+        static Border StatusBadge(bool success, bool skipped)
+        {
+            var badge = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+            if (!success)
+            {
+                badge.SetResourceReference(Border.BackgroundProperty, "ThemeDangerBg");
+            }
+            else if (skipped)
+            {
+                badge.SetResourceReference(Border.BackgroundProperty, "ThemeSubtle");
+                badge.SetResourceReference(Border.BorderBrushProperty, "ThemeBorder");
+                badge.BorderThickness = new Thickness(1);
+            }
+            else
+            {
+                badge.SetResourceReference(Border.BackgroundProperty, "ThemeSuccessBg");
+            }
+            var glyph = new System.Windows.Shapes.Path
+            {
+                Width = 16,
+                Height = 16,
+                Stretch = Stretch.None,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                StrokeThickness = 1.25,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Data = !success ? UiAttach.CloseGlyph : skipped ? UiAttach.DashGlyph : UiAttach.CheckGlyph
+            };
+            glyph.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, !success ? "ThemeDanger" : skipped ? "ThemeMuted" : "ThemeSuccess");
+            badge.Child = glyph;
+            return badge;
+        }
+
+        static FrameworkElement BuildResultPathLine(ResultRow row, bool failed, Thickness margin)
+        {
+            var line = new DockPanel { VerticalAlignment = VerticalAlignment.Top, Margin = margin };
+            if (!string.IsNullOrEmpty(row.PathLabel))
+            {
+                var label = new TextBlock { Text = row.PathLabel, FontSize = 11.5, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Top };
+                label.SetResourceReference(TextBlock.ForegroundProperty, failed ? "ThemeMuted" : "ThemeSuccess");
+                DockPanel.SetDock(label, Dock.Left);
+                line.Children.Add(label);
+            }
+            var display = row.Path;
+            var trimmed = display.TrimEnd('\\', '/');
+            var cut = trimmed.LastIndexOfAny(new[] { '\\', '/' });
+            var dirPart = cut >= 0 ? display.Substring(0, cut + 1) : "";
+            var namePart = cut >= 0 ? display.Substring(cut + 1) : display;
+            var text = new TextBlock
+            {
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Top,
+                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                ToolTip = string.IsNullOrEmpty(row.FullPath) ? row.Path : row.FullPath
+            };
+            var dirRun = new Run(dirPart);
+            dirRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeMuted");
+            var nameRun = new Run(namePart);
+            nameRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeInk");
+            text.Inlines.Add(dirRun);
+            text.Inlines.Add(nameRun);
+            line.Children.Add(text);
+            return line;
+        }
+
+        static Border BuildResultCard(ResultRow row)
+        {
+            var failed = !row.Success;
+            var hasBody = !string.IsNullOrEmpty(row.Detail) || !string.IsNullOrEmpty(row.Path);
+            var foldable = row.Foldable && hasBody;
+            var bodyVisible = !row.Foldable || failed || !hasBody;
+
+            var card = new Border { Margin = new Thickness(0, 0, 0, 8) };
+            card.SetResourceReference(FrameworkElement.StyleProperty, "CardStyle");
+            card.Padding = new Thickness(0);
+            var stack = new StackPanel();
+
+            var header = new Border { Background = Brushes.Transparent, Padding = new Thickness(16, 10, 16, 10) };
+            if (foldable) header.Cursor = Cursors.Hand;
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var badge = StatusBadge(row.Success, row.Skipped);
+            badge.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(badge, 0);
+            grid.Children.Add(badge);
+
+            var title = new TextBlock { Text = row.Title, FontSize = 13, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            title.SetResourceReference(TextBlock.ForegroundProperty, "ThemeInk");
+            Grid.SetColumn(title, 1);
+            grid.Children.Add(title);
+
+            if (!string.IsNullOrEmpty(row.Tag))
+            {
+                var tag = new TextBlock { Text = row.Tag, FontSize = 11.5, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                tag.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
+                Grid.SetColumn(tag, 2);
+                grid.Children.Add(tag);
+            }
+
+            if (!string.IsNullOrEmpty(row.Status))
+            {
+                var status = new TextBlock { Text = row.Status, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+                status.SetResourceReference(TextBlock.ForegroundProperty, failed ? "ThemeDanger" : row.Skipped ? "ThemeMuted" : "ThemeSuccess");
+                Grid.SetColumn(status, 4);
+                grid.Children.Add(status);
+            }
+
+            System.Windows.Shapes.Path chevron = null;
+            if (foldable)
+            {
+                chevron = new System.Windows.Shapes.Path
+                {
+                    Width = 16,
+                    Height = 16,
+                    Stretch = Stretch.None,
+                    Margin = new Thickness(6, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    StrokeThickness = 1.25,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round,
+                    StrokeLineJoin = PenLineJoin.Round,
+                    Data = bodyVisible ? UiAttach.ChevronUpGlyph : UiAttach.ChevronDownGlyph
+                };
+                chevron.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "ThemeMuted");
+                Grid.SetColumn(chevron, 5);
+                grid.Children.Add(chevron);
+            }
+
+            header.Child = grid;
+            stack.Children.Add(header);
+
+            if (hasBody)
+            {
+                var body = new StackPanel { Margin = new Thickness(42, 0, 16, 12), Visibility = bodyVisible ? Visibility.Visible : Visibility.Collapsed };
+                if (!string.IsNullOrEmpty(row.Detail))
+                {
+                    var detail = new TextBlock { Text = row.Detail, FontSize = 12, TextWrapping = TextWrapping.Wrap, LineHeight = 18 };
+                    detail.SetResourceReference(TextBlock.ForegroundProperty, failed ? "ThemeWarning" : "ThemeMuted");
+                    body.Children.Add(detail);
+                }
+                if (!string.IsNullOrEmpty(row.Path))
+                {
+                    body.Children.Add(BuildResultPathLine(row, failed, new Thickness(0, string.IsNullOrEmpty(row.Detail) ? 0 : 3, 0, 0)));
+                }
+                stack.Children.Add(body);
+                if (foldable)
+                {
+                    header.MouseLeftButtonUp += delegate
+                    {
+                        var open = body.Visibility != Visibility.Visible;
+                        body.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                        chevron.Data = open ? UiAttach.ChevronUpGlyph : UiAttach.ChevronDownGlyph;
+                    };
+                }
+            }
+
+            card.Child = stack;
+            return card;
+        }
+
+        public static void ShowResultsDialog(Window owner, string title, string heading, string headingFailure, List<ResultRow> rows, I18n i18n)
         {
             var window = CreateWindow(owner, title, 660);
             var panel = new StackPanel { Margin = new Thickness(20, 16, 20, 16) };
-            panel.Children.Add(Label(heading, "BodyText", new Thickness(0, 0, 0, 10)));
-            foreach (var row in rows)
+
+            var anyFailure = false;
+            foreach (var row in rows) if (!row.Success) anyFailure = true;
+
+            var summary = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+            summary.Children.Add(StatusBadge(!anyFailure, false));
+            var headingBlock = new TextBlock { FontSize = 12.5, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+            var headRun = new Run(heading ?? "");
+            headRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeInk");
+            headingBlock.Inlines.Add(headRun);
+            if (!string.IsNullOrEmpty(headingFailure))
             {
-                var card = new Border { Margin = new Thickness(0, 0, 0, 8) };
-                card.SetResourceReference(FrameworkElement.StyleProperty, "CardStyle");
-                card.Padding = new Thickness(12, 10, 12, 10);
-                var grid = new Grid();
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                var dot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 10, 0) };
-                string colorKey = row.Success ? "ThemeSuccess" : "ThemeDanger";
-                dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, colorKey);
-                Grid.SetColumn(dot, 0);
-                grid.Children.Add(dot);
-                var stack = new StackPanel();
-                stack.Children.Add(Label(row.Label, "RowTitleText"));
-                if (!string.IsNullOrEmpty(row.Text))
-                    stack.Children.Add(Label(row.Text, "CaptionText", new Thickness(0, 3, 0, 0)));
-                Grid.SetColumn(stack, 1);
-                grid.Children.Add(stack);
-                card.Child = grid;
-                panel.Children.Add(card);
+                var failRun = new Run(headingFailure);
+                failRun.SetResourceReference(TextElement.ForegroundProperty, "ThemeDanger");
+                headingBlock.Inlines.Add(failRun);
             }
+            summary.Children.Add(headingBlock);
+            panel.Children.Add(summary);
+
+            foreach (var row in rows) panel.Children.Add(BuildResultCard(row));
+
             var ok = MakeButton(i18n.T("dialog.ok"), true);
             ok.Click += delegate { window.Close(); };
             SetContent(window, panel, MakeFooter(ok));

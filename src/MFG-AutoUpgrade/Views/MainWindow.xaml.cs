@@ -1915,7 +1915,7 @@ namespace MFG.AutoUpgrade.UI
                     return await installer.ExecuteAsync(plan, approved, progress, cts.Token, updateIniPlugins);
                 });
                 _busy = false;
-                ShowInstallResults(outcome);
+                ShowInstallResults(outcome, plan.Target != null ? plan.Target.Root : null);
                 Status(outcome.AllSuccess ? T("status.installDone") : T("status.installPartial"));
             }
             catch (OperationCanceledException)
@@ -1944,22 +1944,77 @@ namespace MFG.AutoUpgrade.UI
             }
         }
 
-        void ShowInstallResults(InstallOutcome outcome)
+        void ShowInstallResults(InstallOutcome outcome, string targetRoot)
         {
             var rows = new List<ResultRow>();
+            int installed = 0, skipped = 0, failed = 0;
             foreach (var r in outcome.Results)
             {
-                var text = T(r.MessageKey);
-                if (!string.IsNullOrEmpty(r.Detail)) text += "\n" + r.Detail;
-                rows.Add(new ResultRow
+                if (!r.Success) failed++;
+                else if (r.Skipped) skipped++;
+                else installed++;
+
+                var isProvider = r.ComponentKey == ComponentKeys.DlssgToXefg || r.ComponentKey == ComponentKeys.XefgAco;
+                var fullPath = r.TargetPath ?? "";
+                var relPath = "";
+                if (fullPath.Length > 0)
                 {
-                    Label = T("component." + r.ComponentKey) + (r.Skipped ? "  (" + T("result.skippedTag") + ")" : ""),
+                    relPath = Dialogs.PathUnderRoot(targetRoot, fullPath);
+                    if (r.Success && !r.Skipped && isProvider
+                        && relPath.Length > 0 && relPath[relPath.Length - 1] != '\\' && relPath[relPath.Length - 1] != '/')
+                    {
+                        relPath += "\\";
+                    }
+                }
+
+                var row = new ResultRow
+                {
+                    Title = T("component." + r.ComponentKey),
+                    Tag = r.Tag ?? "",
                     Success = r.Success,
                     Skipped = r.Skipped,
-                    Text = text
-                });
+                    Foldable = true,
+                    Status = !r.Success ? T("result.failed") : r.Skipped ? T("result.skippedTag") : T("result.installed"),
+                    Path = relPath,
+                    FullPath = fullPath,
+                    PathLabel = r.Success && !r.Skipped ? T("result.written") : ""
+                };
+                if (!r.Success)
+                {
+                    var message = T(r.MessageKey);
+                    row.Detail = string.IsNullOrEmpty(r.Detail) ? message : T("error.detailSimple", message, r.Detail);
+                }
+                else if (r.Skipped)
+                {
+                    row.Detail = T(r.MessageKey);
+                    row.Path = "";
+                }
+                rows.Add(row);
             }
-            Dialogs.ShowResultsDialog(this, T("install.resultsTitle"), T("install.resultsHeading"), rows, _t);
+
+            string head, headFail = "";
+            if (failed == 0)
+            {
+                if (installed == 0) head = T("results.summary.installSkipped", skipped);
+                else if (skipped == 0) head = T("results.summary.installAll", installed);
+                else head = T("results.summary.installDoneSkipped", installed, skipped);
+            }
+            else if (installed == 0 && skipped == 0)
+            {
+                head = "";
+                headFail = T("results.summary.installFailedAll", failed);
+            }
+            else if (skipped == 0)
+            {
+                head = T("results.summary.installFailedPrefix", installed);
+                headFail = T("results.summary.failCount", failed);
+            }
+            else
+            {
+                head = T("results.summary.installFailedPrefixSkipped", installed, skipped);
+                headFail = T("results.summary.failCount", failed);
+            }
+            Dialogs.ShowResultsDialog(this, T("install.resultsTitle"), head, headFail, rows, _t);
         }
 
         void OnInstallProgress(InstallProgress p)
@@ -2080,13 +2135,37 @@ namespace MFG.AutoUpgrade.UI
                     return RestoreService.Execute(plan, choice.SelectedPaths, choice.UseOptionalSnapshot, _svc.State, _svc.Log);
                 });
                 var rows = new List<ResultRow>();
+                int restoreOk = 0, restoreFailed = 0;
+                var restoreRoot = plan.Target != null ? plan.Target.Root : null;
                 foreach (var r in outcome.Results)
                 {
-                    rows.Add(new ResultRow { Label = T(r.MessageKey), Success = r.Success, Text = r.Detail ?? "" });
+                    if (r.Success) restoreOk++; else restoreFailed++;
+                    var detail = r.Detail ?? "";
+                    rows.Add(new ResultRow
+                    {
+                        Title = T(r.MessageKey),
+                        Success = r.Success,
+                        Foldable = false,
+                        Path = detail.Length > 0 ? Dialogs.PathUnderRoot(restoreRoot, detail) : "",
+                        FullPath = detail
+                    });
                 }
-                if (rows.Count == 0) rows.Add(new ResultRow { Label = T("restore.title"), Success = true, Text = T("restore.nothingSelected") });
+                if (rows.Count == 0)
+                {
+                    rows.Add(new ResultRow { Title = T("restore.title"), Success = true, Foldable = false, Detail = T("restore.nothingSelected") });
+                }
+                string restoreHead, restoreHeadFail = "";
+                if (restoreFailed == 0)
+                {
+                    restoreHead = T("results.summary.restoreAll", restoreOk);
+                }
+                else
+                {
+                    restoreHead = restoreOk > 0 ? T("results.summary.restoreFailedPrefix", restoreOk) : "";
+                    restoreHeadFail = T("results.summary.failItems", restoreFailed);
+                }
                 Status(outcome.AllSuccess ? T("status.restoreDone") : T("status.restorePartial"));
-                Dialogs.ShowResultsDialog(this, T("restore.resultsTitle"), T("restore.resultsHeading"), rows, _t);
+                Dialogs.ShowResultsDialog(this, T("restore.resultsTitle"), restoreHead, restoreHeadFail, rows, _t);
             }
             catch (Exception ex)
             {

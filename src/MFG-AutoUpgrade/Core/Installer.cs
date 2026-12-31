@@ -104,6 +104,8 @@ namespace MFG.AutoUpgrade.Core
         public bool Skipped;
         public string MessageKey = "";
         public string Detail = "";
+        public string Tag = "";
+        public string TargetPath = "";
     }
 
     public class InstallOutcome
@@ -395,7 +397,7 @@ namespace MFG.AutoUpgrade.Core
             foreach (var comp in plan.Components)
             {
                 ct.ThrowIfCancellationRequested();
-                var result = new InstallResult { ComponentKey = comp.ComponentKey };
+                var result = new InstallResult { ComponentKey = comp.ComponentKey, Tag = comp.Tag ?? "", TargetPath = comp.TargetPath ?? "" };
                 if (comp.ErrorKey != null)
                 {
                     result.Success = false;
