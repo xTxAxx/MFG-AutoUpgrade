@@ -4,7 +4,13 @@ MFG AutoUpgrade 是一个 Windows 小型工具，为通过 RedOtter 以 OptiScal
 
 ![MFG AutoUpgrade 主界面](docs/screenshot.png)
 
-本项目的界面几乎完全模仿 RedOtter：配色、控件样式和整体布局都沿用了 RedOtter 的设计，用过 RedOtter 的话基本不需要重新适应。
+本项目的界面和部分底层实现直接沿用、参考了 [RedOtter](https://github.com/TheAutomatic/dlss-5-amd-project)（作者 [TheAutomatic](https://github.com/TheAutomatic)）：
+
+- **界面**：配色与主题体系（`Themes/Theme.cs` 源自 RedOtter 的 `LauncherTheme.cs`）、控件样式（`Themes/Controls.xaml` 源自 `DialogTheme.xaml`）、无边框窗口外观与“左侧栏 + 右侧详情区”的整体布局（`Views/MainWindow.xaml` 沿用了 RedOtter 的窗口设置与结构），以及侧栏游戏行的封面缩略图、状态圆点和“全部 / 已安装 / 未安装 / 按来源”分类筛选用法。
+- **代码**：`Views/LocalArtwork.cs` 移植自 RedOtter 的 `LocalArtwork.cs`（后台加载本地封面图、调用 Windows Shell 从游戏 exe 提取图标）；游戏库读取按 RedOtter 写入的 `library.json` 格式实现。
+- **除此之外**，插件的下载、安装、更新、还原、状态判断和冲突处理等业务逻辑为本项目自行实现。
+
+RedOtter 是一个非常出色的开源项目。特别感谢它的作者 TheAutomatic 和贡献者：正是因为有了 RedOtter，管理 OptiScaler 和这些多帧生成插件才变得这么省事；也感谢他们以非商业许可开放成果，让本项目得以在其基础上修改和延续（详见 [NOTICE.md](NOTICE.md)）。用过 RedOtter 的话，本软件的界面基本不需要重新适应。
 
 ## 使用教程
 

@@ -37,6 +37,8 @@ project.
        derived from tools/install/launcher/DialogTheme.xaml
      - src/MFG-AutoUpgrade/Views/MainWindow.xaml (window chrome settings)
        derived from tools/install/launcher/MainWindow.xaml
+     - src/MFG-AutoUpgrade/Views/LocalArtwork.cs
+       derived from tools/install/launcher/LocalArtwork.cs
 
 2. RedOtter (OptiScaler(NR) Launcher, Installer Scripts & Packaging Tooling)
    Copyright (c) 2026 TheAutomatic (https://github.com/TheAutomatic/dlss-5-amd-project)
