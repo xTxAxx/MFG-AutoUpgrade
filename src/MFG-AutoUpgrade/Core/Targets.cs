@@ -58,6 +58,8 @@ namespace MFG.AutoUpgrade.Core
         public string Source = "";
         public bool? LibraryInstalled;
         public string InternalKey = "";
+        public string CoverPath = "";
+        public string CustomCoverPath = "";
     }
 
     public class LibraryResult
@@ -117,6 +119,8 @@ namespace MFG.AutoUpgrade.Core
                     game.Id = (Json.GetString(obj, "id") ?? "").Trim();
                     game.Name = (Json.GetString(obj, "name") ?? "").Trim();
                     game.Source = (Json.GetString(obj, "source") ?? "").Trim();
+                    game.CoverPath = (Json.GetString(obj, "cover") ?? "").Trim();
+                    game.CustomCoverPath = (Json.GetString(obj, "customCover") ?? "").Trim();
                     var rootField = (Json.GetString(obj, "root") ?? "").Trim();
                     game.ExePath = (Json.GetString(obj, "exe") ?? "").Trim();
                     game.LibraryInstalled = Json.GetNullableBool(obj, "installed");

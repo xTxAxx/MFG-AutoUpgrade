@@ -9,6 +9,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using MFG.AutoUpgrade.Core;
 
 namespace MFG.AutoUpgrade.UI
@@ -39,6 +40,8 @@ namespace MFG.AutoUpgrade.UI
         // Local snapshot state
         RedOtterValidation _redOtterValidation;
         LibraryResult _library;
+        string _libraryFilter = "all";
+        bool _refreshingFilters;
         Dictionary<string, GameResolution> _resolutions = new Dictionary<string, GameResolution>(StringComparer.OrdinalIgnoreCase);
         InstallTarget _currentTarget;
         TargetScan _currentScan;
@@ -340,6 +343,80 @@ namespace MFG.AutoUpgrade.UI
             ClearGameSelectionVisual();
             if (DetailsScroll != null) DetailsScroll.ScrollToTop();
             await RefreshLocalAsync();
+        }
+
+        void OnLibraryFilterChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_refreshingFilters) return;
+            var item = LibraryFilterCombo.SelectedItem as ComboBoxItem;
+            if (item == null) return;
+            var id = item.Tag as string;
+            if (string.IsNullOrEmpty(id)) return;
+            _libraryFilter = id;
+            RenderGameList();
+        }
+
+        void AddFilterItem(string id, string label)
+        {
+            LibraryFilterCombo.Items.Add(new ComboBoxItem { Tag = id, Content = label });
+        }
+
+        void RefreshLibraryFilterItems()
+        {
+            if (LibraryFilterCombo == null || _refreshingFilters) return;
+            _refreshingFilters = true;
+            try
+            {
+                var sources = new List<string> { "Steam", "XBOX", "Epic", "Manual" };
+                if (_library != null && _library.Loaded)
+                {
+                    foreach (var g in _library.Games)
+                    {
+                        if (string.IsNullOrEmpty(g.Source)) continue;
+                        var exists = false;
+                        foreach (var s in sources)
+                        {
+                            if (string.Equals(s, g.Source, StringComparison.OrdinalIgnoreCase)) { exists = true; break; }
+                        }
+                        if (!exists) sources.Add(g.Source);
+                    }
+                }
+                LibraryFilterCombo.Items.Clear();
+                AddFilterItem("all", T("library.filter.all"));
+                AddFilterItem("installed", T("library.filter.installed"));
+                AddFilterItem("uninstalled", T("library.filter.uninstalled"));
+                var sep = new Border { Height = 1, Width = 260, Margin = new Thickness(2, 4, 2, 4) };
+                sep.SetResourceReference(Border.BackgroundProperty, "ThemeBorder");
+                LibraryFilterCombo.Items.Add(new ComboBoxItem { Content = sep, IsEnabled = false, Focusable = false, IsHitTestVisible = false, Padding = new Thickness(0) });
+                foreach (var s in sources) AddFilterItem("source:" + s.ToLowerInvariant(), s);
+
+                ComboBoxItem match = null;
+                foreach (var obj in LibraryFilterCombo.Items)
+                {
+                    var ci = obj as ComboBoxItem;
+                    if (ci != null && string.Equals(ci.Tag as string, _libraryFilter, StringComparison.OrdinalIgnoreCase)) { match = ci; break; }
+                }
+                if (match == null)
+                {
+                    _libraryFilter = "all";
+                    match = LibraryFilterCombo.Items[0] as ComboBoxItem;
+                }
+                LibraryFilterCombo.SelectedItem = match;
+            }
+            finally { _refreshingFilters = false; }
+        }
+
+        bool GameMatchesLibraryFilter(GameEntry game, GameResolution res)
+        {
+            if (string.IsNullOrEmpty(_libraryFilter) || _libraryFilter == "all") return true;
+            if (_libraryFilter == "installed") return res != null && res.Eligible;
+            if (_libraryFilter == "uninstalled") return res == null || !res.Eligible;
+            if (_libraryFilter.StartsWith("source:", StringComparison.OrdinalIgnoreCase))
+            {
+                var want = _libraryFilter.Substring(7);
+                return string.Equals(game.Source ?? "", want, StringComparison.OrdinalIgnoreCase);
+            }
+            return true;
         }
 
         async void OnGameSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -800,6 +877,7 @@ namespace MFG.AutoUpgrade.UI
 
         void RenderGameList()
         {
+            RefreshLibraryFilterItems();
             _suppressSelection = true;
             GameList.Items.Clear();
             int count = 0;
@@ -811,11 +889,12 @@ namespace MFG.AutoUpgrade.UI
                     var game = _library.Games[i];
                     GameResolution res;
                     _resolutions.TryGetValue(game.InternalKey, out res);
+                    if (!GameMatchesLibraryFilter(game, res)) continue;
                     var content = BuildGameItemContent(game, res);
                     var item = new ListBoxItem { Content = content, Tag = game.InternalKey };
                     if (_busy) item.IsEnabled = false;
                     GameList.Items.Add(item);
-                    if (!_selectingRedOtter && string.Equals(game.InternalKey, _selectedGameKey, StringComparison.OrdinalIgnoreCase)) selectIndex = i;
+                    if (!_selectingRedOtter && string.Equals(game.InternalKey, _selectedGameKey, StringComparison.OrdinalIgnoreCase)) selectIndex = count;
                     count++;
                 }
             }
@@ -836,7 +915,55 @@ namespace MFG.AutoUpgrade.UI
 
         UIElement BuildGameItemContent(GameEntry game, GameResolution res)
         {
-            var stack = new StackPanel();
+            var name = string.IsNullOrWhiteSpace(game.Name) ? T("game.unnamed") : game.Name;
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var iconHost = new Grid { Width = 40, Height = 40, VerticalAlignment = VerticalAlignment.Center };
+            var frame = new Border { CornerRadius = new CornerRadius(6) };
+            frame.SetResourceReference(Border.BackgroundProperty, "ThemeCardBg");
+            frame.Clip = new RectangleGeometry(new Rect(0, 0, 40, 40), 6, 6);
+            var iconInside = new Grid();
+            var initial = new TextBlock
+            {
+                Text = string.IsNullOrEmpty(name) ? "?" : name.Substring(0, 1).ToUpperInvariant(),
+                FontSize = 16,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            initial.SetResourceReference(TextBlock.ForegroundProperty, "ThemeMuted");
+            iconInside.Children.Add(initial);
+            var image = new Image { Stretch = Stretch.Uniform, Visibility = Visibility.Collapsed };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+            iconInside.Children.Add(image);
+            frame.Child = iconInside;
+            iconHost.Children.Add(frame);
+            var stroke = new Border { CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), IsHitTestVisible = false };
+            stroke.SetResourceReference(Border.BorderBrushProperty, "ThemeHairline");
+            iconHost.Children.Add(stroke);
+            Grid.SetColumn(iconHost, 0);
+            grid.Children.Add(iconHost);
+
+            string artPath;
+            bool artIsIcon;
+            ResolveGameArtwork(game, out artPath, out artIsIcon);
+            if (!string.IsNullOrEmpty(artPath))
+            {
+                LocalArtwork.Load(artPath, ArtworkPixels(40), artIsIcon, delegate(ImageSource loaded)
+                {
+                    if (loaded == null) return;
+                    var bitmap = loaded as BitmapSource;
+                    image.Stretch = bitmap != null && bitmap.PixelHeight > bitmap.PixelWidth * 1.15 ? Stretch.UniformToFill : Stretch.Uniform;
+                    image.Source = loaded;
+                    image.Visibility = Visibility.Visible;
+                    initial.Visibility = Visibility.Collapsed;
+                });
+            }
+
+            var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 2, 0) };
             var titleRow = new DockPanel();
             bool running;
             _gameRunning.TryGetValue(game.InternalKey, out running);
@@ -846,20 +973,61 @@ namespace MFG.AutoUpgrade.UI
                 DockPanel.SetDock(runBadge, Dock.Right);
                 titleRow.Children.Add(runBadge);
             }
-            var name = string.IsNullOrWhiteSpace(game.Name) ? T("game.unnamed") : game.Name;
             var nameBlock = Lbl(name, "RowTitleText");
             nameBlock.TextTrimming = TextTrimming.CharacterEllipsis;
             titleRow.Children.Add(nameBlock);
-            stack.Children.Add(titleRow);
+            textStack.Children.Add(titleRow);
 
-            var meta = (string.IsNullOrEmpty(game.Source) ? "" : game.Source + "  ·  ") + RedOtterStatusLabel(res);
-            stack.Children.Add(Lbl(meta, "CaptionText", new Thickness(0, 2, 0, 0)));
-
-            if (res == null || !res.Eligible)
+            var metaRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+            if (!string.IsNullOrEmpty(game.Source))
             {
-                stack.Opacity = 0.78;
+                var sourceText = Lbl(game.Source, "CaptionText");
+                sourceText.Margin = new Thickness(0, 0, 8, 0);
+                sourceText.TextTrimming = TextTrimming.CharacterEllipsis;
+                sourceText.MaxWidth = 96;
+                metaRow.Children.Add(sourceText);
             }
-            return stack;
+            var dot = new System.Windows.Shapes.Ellipse { Width = 6, Height = 6, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
+            dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, StatusDotKey(res));
+            metaRow.Children.Add(dot);
+            var statusText = Lbl(RedOtterStatusLabel(res), "CaptionText");
+            statusText.TextTrimming = TextTrimming.CharacterEllipsis;
+            statusText.ToolTip = statusText.Text;
+            metaRow.Children.Add(statusText);
+            textStack.Children.Add(metaRow);
+            if (res == null || !res.Eligible) textStack.Opacity = 0.78;
+            Grid.SetColumn(textStack, 1);
+            grid.Children.Add(textStack);
+            return grid;
+        }
+
+        static string StatusDotKey(GameResolution res)
+        {
+            if (res == null) return "ThemeMuted";
+            if (res.Status == "installed") return "ThemeSuccess";
+            if (res.Status == "incomplete" || res.Status == "missing-root") return "ThemeWarning";
+            return "ThemeMuted";
+        }
+
+        static void ResolveGameArtwork(GameEntry game, out string path, out bool isIcon)
+        {
+            path = null;
+            isIcon = false;
+            try
+            {
+                if (!string.IsNullOrEmpty(game.CustomCoverPath) && File.Exists(game.CustomCoverPath)) { path = game.CustomCoverPath; return; }
+                if (!string.IsNullOrEmpty(game.CoverPath) && File.Exists(game.CoverPath)) { path = game.CoverPath; return; }
+                if (!string.IsNullOrEmpty(game.ExePath) && File.Exists(game.ExePath)) { path = game.ExePath; isIcon = true; }
+            }
+            catch { path = null; isIcon = false; }
+        }
+
+        int ArtworkPixels(int dips)
+        {
+            double scale = 1.0;
+            try { scale = VisualTreeHelper.GetDpi(this).DpiScaleX; } catch { scale = 1.0; }
+            if (scale < 1.0) scale = 1.0;
+            return (int)Math.Ceiling(dips * scale);
         }
 
         void RenderDetails()
