@@ -2664,6 +2664,12 @@ namespace MFG.AutoUpgrade.UI
                 }
             }
             if (_closing) return;
+            if (cancelled)
+            {
+                // Cancelling is a deliberate user action: stop quietly and leave the status bar as the only feedback.
+                Status(T("status.cancelled"));
+                return;
+            }
 
             foreach (var s in skipped)
             {
@@ -2679,17 +2685,16 @@ namespace MFG.AutoUpgrade.UI
             }
 
             string head, headFail = "";
-            if (failedTargets == 0 && !cancelled)
+            if (failedTargets == 0)
             {
                 head = T("results.summary.batchAll", doneTargets);
             }
             else
             {
                 head = doneTargets > 0 ? T("results.summary.batchFailedPrefix", doneTargets) : "";
-                headFail = failedTargets > 0 ? T("results.summary.batchFailCount", failedTargets) : T("error.cancelled");
+                headFail = T("results.summary.batchFailCount", failedTargets);
             }
-            if (cancelled) Status(T("status.cancelled"));
-            else Status(failedTargets == 0 ? T("status.installDone") : T("status.installPartial"));
+            Status(failedTargets == 0 ? T("status.installDone") : T("status.installPartial"));
             Dialogs.ShowResultsDialog(this, T("batch.result.title"), head, headFail, rows, _t);
         }
 
