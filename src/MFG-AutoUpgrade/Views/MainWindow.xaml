@@ -115,20 +115,9 @@
       </DockPanel>
 
       <!-- Details -->
-      <DockPanel Grid.Column="1">
-        <Border x:Name="BatchBanner" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,16,24,0" Padding="14,9" CornerRadius="8"
-                Background="{DynamicResource ThemeAccentSoft}" BorderBrush="{DynamicResource ThemeAccentBorder}" BorderThickness="1">
-          <DockPanel>
-            <Button x:Name="CancelBatchButton" DockPanel.Dock="Right" Content="{Binding [dialog.cancel]}" Style="{StaticResource GhostButton}"
-                    Height="26" Padding="10,0" Margin="10,0,0,0" VerticalAlignment="Center" Click="OnCancelBatchClick"/>
-            <TextBlock x:Name="BatchBannerText" VerticalAlignment="Center" FontSize="12.5" TextTrimming="CharacterEllipsis"
-                       Foreground="{DynamicResource ThemeAccentText}"/>
-          </DockPanel>
-        </Border>
-        <ScrollViewer x:Name="DetailsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-          <StackPanel x:Name="DetailsPanel" Margin="24,16,24,24"/>
-        </ScrollViewer>
-      </DockPanel>
+      <ScrollViewer x:Name="DetailsScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel x:Name="DetailsPanel" Margin="24,16,24,24"/>
+      </ScrollViewer>
     </Grid>
 
     <!-- ===== Status bar ===== -->

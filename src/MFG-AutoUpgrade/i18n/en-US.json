@@ -123,7 +123,6 @@
   "batch.skip.running": "Game is running, skipped",
   "batch.skip.permission": "No write permission, skipped",
   "batch.status.progress": "Updating {0}/{1}: {2}",
-  "batch.cancelling": "Cancelling…",
   "batch.result.title": "Batch update results",
   "batch.nothingToDo": "Nothing to update; the plugins are likely already up to date.",
   "update.availableHint": "Update available: {0}",

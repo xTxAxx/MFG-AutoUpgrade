@@ -123,7 +123,6 @@
   "batch.skip.running": "游戏正在运行，已跳过",
   "batch.skip.permission": "没有写入权限，已跳过",
   "batch.status.progress": "正在更新 {0}/{1}：{2}",
-  "batch.cancelling": "正在取消…",
   "batch.result.title": "批量更新结果",
   "batch.nothingToDo": "没有需要更新的插件，可能已经是最新版。",
   "update.availableHint": "可更新到 {0}",
