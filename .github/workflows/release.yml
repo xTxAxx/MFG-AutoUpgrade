@@ -8,6 +8,11 @@ on:
         required: false
         default: false
         type: boolean
+      notes:
+        description: 'Extra release notes shown above the auto-generated notes (use \n for line breaks)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -108,13 +113,25 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
           PRERELEASE: ${{ inputs.prerelease }}
+          NOTES: ${{ inputs.notes }}
           TARGET_SHA: ${{ github.sha }}
         run: |
+          $notesText = ""
+          if ($env:NOTES) { $notesText = ($env:NOTES -replace '\\n', "`n").Trim() }
+          $notesFile = ""
+          if ($notesText) {
+            $notesFile = Join-Path ([System.IO.Path]::GetTempPath()) "mfg-release-notes.md"
+            [System.IO.File]::WriteAllText($notesFile, $notesText, (New-Object System.Text.UTF8Encoding($false)))
+          }
           $ghArgs = @(
             "release", "create", $env:TAG, "dist/MFG-AutoUpgrade-v$env:VERSION.zip",
             "--title", "MFG AutoUpgrade $env:VERSION",
             "--generate-notes",
             "--target", $env:TARGET_SHA
           )
+          if ($notesFile) {
+            $ghArgs += "--notes-file"
+            $ghArgs += $notesFile
+          }
           if ($env:PRERELEASE -eq "true") { $ghArgs += "--prerelease" }
           gh @ghArgs
