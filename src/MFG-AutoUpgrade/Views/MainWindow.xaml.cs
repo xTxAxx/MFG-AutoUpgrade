@@ -552,6 +552,31 @@ namespace MFG.AutoUpgrade.UI
             return border;
         }
 
+        /// <summary>Warning text where the word "RedOtter" links to the RedOtter project page.</summary>
+        static TextBlock RedOtterLinkLine(string text)
+        {
+            const string word = "RedOtter";
+            var block = Lbl("", "BodyText");
+            block.SetResourceReference(TextBlock.ForegroundProperty, "ThemeWarning");
+            var value = text ?? "";
+            var idx = value.IndexOf(word, StringComparison.Ordinal);
+            if (idx < 0)
+            {
+                block.Text = value;
+                return block;
+            }
+            if (idx > 0) block.Inlines.Add(new Run(value.Substring(0, idx)));
+            var link = new Hyperlink(new Run(word));
+            var style = Application.Current != null ? Application.Current.TryFindResource("StandaloneLink") as Style : null;
+            if (style != null) link.Style = style;
+            link.ToolTip = ExternalLinks.RedOtterUrl;
+            link.Click += delegate { ExternalLinks.OpenUrl(ExternalLinks.RedOtterUrl); };
+            block.Inlines.Add(link);
+            var end = idx + word.Length;
+            if (end < value.Length) block.Inlines.Add(new Run(value.Substring(end)));
+            return block;
+        }
+
         static Border Banner(string styleKey)
         {
             var border = new Border();
@@ -1175,11 +1200,15 @@ namespace MFG.AutoUpgrade.UI
                 var box = Banner("WarningBoxStyle");
                 box.Margin = new Thickness(0, 0, 0, 14);
                 var stack = new StackPanel();
-                string reason;
-                if (res.IneligibleReasonKey == "reason.inapplicable") reason = T("reason.inapplicable", string.IsNullOrEmpty(res.InstallMode) ? "?" : res.InstallMode);
-                else if (res.IneligibleReasonKey == "reason.pathMissing") reason = T("reason.pathMissing");
-                else reason = T("reason.notInstalled");
-                stack.Children.Add(LblColor(reason, "BodyText", "ThemeWarning"));
+                string reasonKey;
+                if (res.IneligibleReasonKey == "reason.inapplicable") reasonKey = "reason.inapplicable";
+                else if (res.IneligibleReasonKey == "reason.pathMissing") reasonKey = "reason.pathMissing";
+                else reasonKey = "reason.notInstalled";
+                string reason = reasonKey == "reason.inapplicable"
+                    ? T("reason.inapplicable", string.IsNullOrEmpty(res.InstallMode) ? "?" : res.InstallMode)
+                    : T(reasonKey);
+                if (reasonKey == "reason.notInstalled") stack.Children.Add(RedOtterLinkLine(reason));
+                else stack.Children.Add(LblColor(reason, "BodyText", "ThemeWarning"));
                 stack.Children.Add(Lbl(T("reason.readonlyHint"), "CaptionText", new Thickness(0, 6, 0, 0)));
                 box.Child = stack;
                 DetailsPanel.Children.Add(box);
