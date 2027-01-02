@@ -23,6 +23,20 @@ namespace MFG.AutoUpgrade.UI
         public bool UpdateIniPlugins;
     }
 
+    public class BatchConfirmItem
+    {
+        public string Title = "";
+        public string Root = "";
+        public InstallPlan Plan;
+        public string ReasonText = "";
+    }
+
+    public class BatchConfirmResult
+    {
+        public bool Confirmed;
+        public bool UpdateIniPlugins;
+    }
+
     public class ResultRow
     {
         public string Title = "";
@@ -672,6 +686,88 @@ namespace MFG.AutoUpgrade.UI
                     if (pair.Key.IsChecked == true) set.Add(pair.Value);
                 }
                 result = new ConflictDialogResult { ApprovedPaths = set, UpdateIniPlugins = updateIniToggle != null && updateIniToggle.IsChecked == true };
+                window.Close();
+            };
+            SetContent(window, panel, MakeFooter(cancel, confirm));
+            window.ShowDialog();
+            return result;
+        }
+
+        // ------------------------------------------------------------------ batch confirm
+
+        public static BatchConfirmResult ShowBatchConfirmDialog(Window owner, IList<BatchConfirmItem> items, IList<BatchConfirmItem> skipped, I18n i18n)
+        {
+            var window = CreateWindow(owner, i18n.T("batch.confirm.title"), 700);
+            var panel = new StackPanel { Margin = new Thickness(20, 16, 20, 16) };
+            panel.Children.Add(Label(i18n.T("batch.confirm.intro", items.Count.ToString()), "BodyText", new Thickness(0, 0, 0, 4)));
+            panel.Children.Add(Label(i18n.T("batch.confirm.keepManual"), "CaptionText", new Thickness(0, 0, 0, 10)));
+
+            bool hasGame = false;
+            for (int i = 0; i < items.Count; i++)
+            {
+                var item = items[i];
+                var plan = item.Plan;
+                if (plan == null) continue;
+                if (plan.Target != null && string.Equals(plan.Target.Kind, "game", StringComparison.OrdinalIgnoreCase)) hasGame = true;
+
+                var head = new StackPanel { Margin = new Thickness(0, i == 0 ? 4 : 14, 0, 8) };
+                head.Children.Add(Label(item.Title, "RowTitleText"));
+                if (!string.IsNullOrEmpty(item.Root))
+                {
+                    var path = Label(item.Root, "MonoText", new Thickness(0, 2, 0, 0));
+                    path.TextWrapping = TextWrapping.Wrap;
+                    head.Children.Add(path);
+                }
+                panel.Children.Add(head);
+
+                foreach (var comp in plan.Components)
+                {
+                    if (comp.ErrorKey != null || comp.Action != "install") continue;
+                    panel.Children.Add(BuildComponentCard(i18n, comp, item.Root));
+                }
+            }
+
+            if (skipped != null && skipped.Count > 0)
+            {
+                panel.Children.Add(Label(i18n.T("batch.confirm.skippedHeading"), "RowTitleText", new Thickness(0, 14, 0, 4)));
+                for (int i = 0; i < skipped.Count; i++)
+                {
+                    var s = skipped[i];
+                    var line = Label(s.Title + "  ·  " + (s.ReasonText ?? ""), "BodyText", new Thickness(0, 2, 0, 0));
+                    line.TextWrapping = TextWrapping.Wrap;
+                    panel.Children.Add(line);
+                }
+            }
+
+            // Only game targets have a game-root OptiScaler.ini; hide the option when there are none.
+            CheckBox updateIniToggle = null;
+            if (hasGame)
+            {
+                var updateIniRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 14, 0, 2) };
+                updateIniToggle = new CheckBox
+                {
+                    IsChecked = false,
+                    Style = Application.Current != null ? Application.Current.TryFindResource("ToggleSwitch") as Style : null,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 1, 0, 0)
+                };
+                updateIniRow.Children.Add(updateIniToggle);
+                var updateIniText = new StackPanel { Margin = new Thickness(2, 0, 0, 0) };
+                updateIniText.Children.Add(Label(i18n.T("dialog.conflict.updateIni"), "BodyText"));
+                updateIniText.Children.Add(Label(i18n.T("dialog.conflict.updateIniHint"), "FaintText", new Thickness(0, 2, 0, 0)));
+                updateIniRow.Children.Add(updateIniText);
+                panel.Children.Add(updateIniRow);
+            }
+
+            var result = new BatchConfirmResult();
+            var cancel = MakeButton(i18n.T("dialog.cancel"), false);
+            cancel.Click += delegate { window.Close(); };
+            var confirm = MakeButton(i18n.T("batch.confirm.button"), true, 130);
+            confirm.Click += delegate
+            {
+                result.Confirmed = true;
+                result.UpdateIniPlugins = updateIniToggle != null && updateIniToggle.IsChecked == true;
                 window.Close();
             };
             SetContent(window, panel, MakeFooter(cancel, confirm));

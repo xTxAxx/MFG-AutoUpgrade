@@ -33,6 +33,7 @@ namespace MFG.AutoUpgrade.Tests
             Run("Target inspection (read-only)", TestTargetInspection);
             Run("Zip safety (zip slip)", TestZipSafety);
             Run("GitHub client: fetch, retry, limit, download, cache", TestGitHubClient);
+            Run("Batch update planner (installed outdated components only)", TestBatchUpdatePlanner);
             Run("Installer end-to-end for RedOtter directory + restore", TestInstallerRedOtter);
             Run("Installer keeps unticked manual MFG and provider conflicts", TestOptionalConflictsKept);
             Run("Installer end-to-end for game target + restore", TestInstallerGame);
@@ -961,6 +962,76 @@ namespace MFG.AutoUpgrade.Tests
             map[ComponentKeys.XefgAco] = new List<ReleaseInfo> { xefg };
             map[ComponentKeys.OptiCompanion] = new List<ReleaseInfo> { comp };
             return mfg;
+        }
+
+        static void TestBatchUpdatePlanner()
+        {
+            var releases = new Dictionary<string, List<ReleaseInfo>>(StringComparer.OrdinalIgnoreCase);
+            var mfgLatest = MakeRelease("v1.8.2", false, new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero), MakeAsset("MFGUnlocker-v1.8.2.zip", B("mfg")));
+            var mfgOld = MakeRelease("v1.8.1", false, new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), MakeAsset("MFGUnlocker-v1.8.1.zip", B("mfg-old")));
+            releases[ComponentKeys.MfgUnlocker] = new List<ReleaseInfo> { mfgOld, mfgLatest };
+            var fmLatest = MakeRelease("build-31", false, new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero), MakeAsset("dlssg-to-xefg-31.zip", B("fm")));
+            releases[ComponentKeys.DlssgToXefg] = new List<ReleaseInfo> { fmLatest };
+            var xefgLatest = MakeRelease("v11-preview", true, new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero), MakeAsset("XeFG-ACO-v11-preview-x64.zip", B("xefg")));
+            releases[ComponentKeys.XefgAco] = new List<ReleaseInfo> { xefgLatest };
+            var compLatest = MakeRelease("mfgunlocker-v1.8.2", false, new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero), MakeAsset("OptiScaler.dll", B("opti")));
+            releases[ComponentKeys.OptiCompanion] = new List<ReleaseInfo> { compLatest };
+
+            // MFG Unlocker, dlssg-to-xefg and the companion are installed and outdated; XeFG-ACO is not installed.
+            var scan = new TargetScan();
+            scan.MfgInstallations.Add(new MfgInstallInfo { FileName = "MFGUnlocker-v1.8.1.asi", Tag = "v1.8.1", Versioned = true });
+            scan.Providers.Add(new ProviderInstallInfo { FolderName = "dlssg-to-xefg-30-by-FakeMichau", ComponentKey = ComponentKeys.DlssgToXefg, Tag = "build-30", KnownPattern = true, HasDll = true });
+            scan.Binary = new BinaryInfo { Kind = "companion", CompanionTag = "mfgunlocker-v1.8.1" };
+
+            ReleaseInfo latest;
+            Assert(BatchUpdatePlanner.HasUpdate(scan, ComponentKeys.MfgUnlocker, releases, out latest), "mfg has update");
+            AssertEqual("v1.8.2", latest.Tag, "mfg latest tag");
+            Assert(BatchUpdatePlanner.HasUpdate(scan, ComponentKeys.DlssgToXefg, releases, out latest), "fm has update");
+            AssertEqual("build-31", latest.Tag, "fm latest tag");
+            Assert(BatchUpdatePlanner.HasUpdate(scan, ComponentKeys.OptiCompanion, releases, out latest), "companion has update");
+            AssertEqual("mfgunlocker-v1.8.2", latest.Tag, "companion latest tag");
+            Assert(!BatchUpdatePlanner.HasUpdate(scan, ComponentKeys.XefgAco, releases, out latest), "uninstalled component is not updated");
+
+            var dropped = new List<string>();
+            var requests = BatchUpdatePlanner.BuildRequests(scan, releases, dropped);
+            AssertEqual(3, requests.Count, "requests only for installed outdated components: " + string.Join(",", requests.Select(r => r.ComponentKey).ToArray()));
+            Assert(dropped.Count == 0, "nothing dropped");
+            var mfgReq = requests.First(r => r.ComponentKey == ComponentKeys.MfgUnlocker);
+            AssertEqual("v1.8.2", mfgReq.Tag, "mfg request tag");
+            AssertEqual("MFGUnlocker-v1.8.2.asi", mfgReq.TargetFileName, "mfg target file name");
+            Assert(requests.All(r => r.Asset != null && r.Release != null), "requests carry asset and release");
+            Assert(!requests.Any(r => r.ComponentKey == ComponentKeys.XefgAco), "uninstalled xefg excluded");
+
+            // Manual (untagged) MFG files are not updated; multiple MFG files are skipped.
+            var manual = new TargetScan();
+            manual.MfgInstallations.Add(new MfgInstallInfo { FileName = "MFGUnlocker.asi", Versioned = false });
+            manual.Binary = new BinaryInfo { Kind = "official" };
+            AssertEqual(0, BatchUpdatePlanner.BuildRequests(manual, releases, null).Count, "manual versions are not updated");
+            var multi = new TargetScan();
+            multi.MfgInstallations.Add(new MfgInstallInfo { FileName = "MFGUnlocker-v1.8.0.asi", Tag = "v1.8.1", Versioned = true });
+            multi.MfgInstallations.Add(new MfgInstallInfo { FileName = "MFGUnlocker-v1.8.2.asi", Tag = "v1.8.2", Versioned = true });
+            Assert(!BatchUpdatePlanner.HasUpdate(multi, ComponentKeys.MfgUnlocker, releases, out latest), "multiple MFG files skipped");
+
+            // Already up to date: nothing to do.
+            var current = new TargetScan();
+            current.MfgInstallations.Add(new MfgInstallInfo { FileName = "MFGUnlocker-v1.8.2.asi", Tag = "v1.8.2", Versioned = true });
+            current.Providers.Add(new ProviderInstallInfo { FolderName = "dlssg-to-xefg-31-by-FakeMichau", ComponentKey = ComponentKeys.DlssgToXefg, Tag = "build-31", KnownPattern = true, HasDll = true });
+            AssertEqual(0, BatchUpdatePlanner.BuildRequests(current, releases, null).Count, "up-to-date target has no requests");
+
+            // Installed tag missing from the release list is left alone.
+            var unlisted = new TargetScan();
+            unlisted.MfgInstallations.Add(new MfgInstallInfo { FileName = "MFGUnlocker-v9.9.9.asi", Tag = "v9.9.9", Versioned = true });
+            Assert(!BatchUpdatePlanner.HasUpdate(unlisted, ComponentKeys.MfgUnlocker, releases, out latest), "unlisted version left alone");
+
+            // Latest release without a usable asset is dropped; other components still get requests.
+            var noAsset = new Dictionary<string, List<ReleaseInfo>>(StringComparer.OrdinalIgnoreCase);
+            var badMfg = MakeRelease("v2.0.0", false, new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero), MakeAsset("notes.txt", B("no zip")));
+            noAsset[ComponentKeys.MfgUnlocker] = new List<ReleaseInfo> { mfgLatest, badMfg };
+            noAsset[ComponentKeys.DlssgToXefg] = releases[ComponentKeys.DlssgToXefg];
+            var dropped2 = new List<string>();
+            var requests2 = BatchUpdatePlanner.BuildRequests(scan, noAsset, dropped2);
+            Assert(dropped2.Count == 1 && dropped2[0] == ComponentKeys.MfgUnlocker, "component without usable asset dropped");
+            Assert(requests2.Count == 1 && requests2[0].ComponentKey == ComponentKeys.DlssgToXefg, "other components still requested");
         }
 
         static void TestInstallerRedOtter()

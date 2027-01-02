@@ -46,6 +46,19 @@ namespace MFG.AutoUpgrade.UI
         InstallTarget _currentTarget;
         TargetScan _currentScan;
 
+        // Batch update (all targets at once)
+        class BatchCandidate
+        {
+            public InstallTarget Target;
+            public TargetScan Scan;
+            public List<InstallRequest> Requests = new List<InstallRequest>();
+            public string GameName = "";
+        }
+        List<BatchCandidate> _batchUpdates = new List<BatchCandidate>();
+        bool _batchDirty = true;
+        bool _batchComputing;
+        bool _batchComputeAgain;
+
         // Selection memory (per target + component)
         readonly Dictionary<string, string> _selectedTags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         bool _companionWanted;
@@ -211,6 +224,7 @@ namespace MFG.AutoUpgrade.UI
         async void OnLibraryRefreshClick(object sender, RoutedEventArgs e)
         {
             if (_busy || _refreshing) return;
+            _batchDirty = true;
             Status(T("status.refreshing"));
             await RefreshLocalAsync();
             Status(T("status.refreshed"));
@@ -244,6 +258,7 @@ namespace MFG.AutoUpgrade.UI
             {
                 Loc.Instance.RefreshAll();
                 RenderAll();
+                _batchDirty = true;
                 await RefreshLocalAsync();
             }
         }
@@ -345,6 +360,7 @@ namespace MFG.AutoUpgrade.UI
             _selectingRedOtter = true;
             _selectedGameKey = null;
             if (DetailsScroll != null) DetailsScroll.ScrollToTop();
+            _batchDirty = true;
             await RefreshLocalAsync();
             UpdateRedOtterCard();
         }
@@ -639,7 +655,11 @@ namespace MFG.AutoUpgrade.UI
                 _releasesLoading = false;
                 _releaseCts = null;
                 ApplyReleasesLoadingVisual();
-                if (!_closing) await RefreshLocalAsync();
+                if (!_closing)
+                {
+                    _batchDirty = true;
+                    await RefreshLocalAsync();
+                }
             }
         }
 
@@ -823,6 +843,11 @@ namespace MFG.AutoUpgrade.UI
             {
                 _refreshing = false;
             }
+            if (_batchDirty && !_busy && !_closing)
+            {
+                _batchDirty = false;
+                _ = RefreshBatchUpdatesAsync();
+            }
         }
 
         void ApplySnapshot(LocalSnapshot snap, bool selectingRed, string gameKey)
@@ -849,6 +874,7 @@ namespace MFG.AutoUpgrade.UI
             UpdateFooter();
             UpdateThemeButtonTooltip();
             UpdateNewerReleaseButton();
+            UpdateBatchUpdateButton();
         }
 
         void UpdateFooter()
@@ -1577,25 +1603,7 @@ namespace MFG.AutoUpgrade.UI
 
         List<string> InstalledTagsFor(TargetScan scan, string componentKey)
         {
-            var tags = new List<string>();
-            if (scan == null) return tags;
-            if (componentKey == ComponentKeys.MfgUnlocker)
-            {
-                if (scan.MfgInstallations.Count != 1) return tags;
-                var mfg = scan.MfgInstallations[0];
-                if (mfg.Versioned && !string.IsNullOrEmpty(mfg.Tag)) tags.Add(mfg.Tag);
-                return tags;
-            }
-            if (componentKey == ComponentKeys.OptiCompanion)
-            {
-                if (scan.Binary != null && scan.Binary.Kind == "companion" && !string.IsNullOrEmpty(scan.Binary.CompanionTag)) tags.Add(scan.Binary.CompanionTag);
-                return tags;
-            }
-            foreach (var p in scan.ProvidersOf(componentKey))
-            {
-                if (!string.IsNullOrEmpty(p.Tag)) tags.Add(p.Tag);
-            }
-            return tags;
+            return BatchUpdatePlanner.InstalledTags(scan, componentKey);
         }
 
         bool IsInstalledRecognized(TargetScan scan, string componentKey)
@@ -1623,27 +1631,8 @@ namespace MFG.AutoUpgrade.UI
         bool ShouldShowUpdate(string componentKey, out string latestTag)
         {
             latestTag = null;
-            var latest = LatestReleaseFor(componentKey);
-            if (latest == null) return false;
-            var tags = InstalledTagsFor(_currentScan, componentKey);
-            if (tags.Count == 0) return false;
-            List<ReleaseInfo> list;
-            if (!_releases.TryGetValue(componentKey, out list)) return false;
-            var filtered = ComponentCatalog.FilterReleases(componentKey, list);
-            bool hasKnown = false;
-            bool needsUpdate = false;
-            foreach (var tag in tags)
-            {
-                bool known = false;
-                foreach (var rel in filtered)
-                {
-                    if (string.Equals(rel.Tag, tag, StringComparison.OrdinalIgnoreCase)) { known = true; break; }
-                }
-                if (!known) continue;
-                hasKnown = true;
-                if (!string.Equals(tag, latest.Tag, StringComparison.OrdinalIgnoreCase)) needsUpdate = true;
-            }
-            if (!hasKnown || !needsUpdate) return false;
+            ReleaseInfo latest;
+            if (!BatchUpdatePlanner.HasUpdate(_currentScan, componentKey, _releases, out latest)) return false;
             latestTag = latest.Tag;
             return true;
         }
@@ -2235,6 +2224,7 @@ namespace MFG.AutoUpgrade.UI
                 {
                     // Clear the busy state before re-rendering so the game list is re-enabled and the progress area is hidden.
                     SetBusyVisual(false);
+                    _batchDirty = true;
                     await RefreshLocalAsync();
                 }
             }
@@ -2345,6 +2335,7 @@ namespace MFG.AutoUpgrade.UI
         {
             if (_installButton != null) _installButton.IsEnabled = false;
             if (_upgradeAllButton != null) _upgradeAllButton.IsEnabled = !busy;
+            if (UpdateAllButton != null) UpdateAllButton.IsEnabled = !busy && _batchUpdates.Count > 0;
             if (_cancelInstallButton != null) _cancelInstallButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             if (_progressPanel != null) _progressPanel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             if (_progressBar != null) { _progressBar.IsIndeterminate = false; _progressBar.Value = 0; }
@@ -2375,6 +2366,328 @@ namespace MFG.AutoUpgrade.UI
             {
                 Dialogs.ShowMessage(this, T("dialog.permission.title"), T("error.permission.denied") + "  " + directory, true);
             }
+        }
+
+        // ------------------------------------------------------------------ batch update
+
+        void UpdateBatchUpdateButton()
+        {
+            if (UpdateAllButton == null) return;
+            if (_batchUpdates.Count == 0)
+            {
+                UpdateAllButton.Visibility = Visibility.Collapsed;
+                return;
+            }
+            UpdateAllButton.Content = T("batch.button", _batchUpdates.Count.ToString());
+            UpdateAllButton.ToolTip = T("batch.tooltip", _batchUpdates.Count.ToString());
+            UpdateAllButton.IsEnabled = !_busy;
+            UpdateAllButton.Visibility = Visibility.Visible;
+        }
+
+        async Task RefreshBatchUpdatesAsync()
+        {
+            if (_batchComputing)
+            {
+                _batchComputeAgain = true;
+                return;
+            }
+            _batchComputing = true;
+            try
+            {
+                do
+                {
+                    _batchComputeAgain = false;
+                    var library = _library;
+                    var redOtter = _redOtterValidation;
+                    var state = _svc.State.Data;
+                    var releases = new Dictionary<string, List<ReleaseInfo>>(_releases, StringComparer.OrdinalIgnoreCase);
+                    var dataDir = _svc.Paths.DataDir;
+                    var redOtterDir = (_svc.Settings.RedOtterDir ?? "").Trim();
+                    List<BatchCandidate> list = null;
+                    try
+                    {
+                        list = await Task.Run(delegate { return ComputeBatchCandidates(library, redOtter, state, releases, dataDir, redOtterDir); });
+                    }
+                    catch (Exception ex)
+                    {
+                        _svc.Log.Error("Batch update scan failed", ex);
+                        return;
+                    }
+                    if (_closing) return;
+                    _batchUpdates = list ?? new List<BatchCandidate>();
+                    UpdateBatchUpdateButton();
+                } while (_batchComputeAgain);
+            }
+            finally
+            {
+                _batchComputing = false;
+            }
+        }
+
+        List<BatchCandidate> ComputeBatchCandidates(LibraryResult library, RedOtterValidation redOtter, StateData state, Dictionary<string, List<ReleaseInfo>> releases, string dataDir, string redOtterDir)
+        {
+            var list = new List<BatchCandidate>();
+            if (redOtter != null && redOtter.Valid)
+            {
+                var redTarget = TargetResolver.ResolveRedOtter(redOtter.Dir);
+                AddBatchCandidate(list, redTarget, null, state, releases, dataDir, redOtterDir);
+            }
+            if (library != null && library.Loaded)
+            {
+                foreach (var game in library.Games)
+                {
+                    var res = TargetResolver.ResolveGame(game);
+                    if (res == null || !res.Eligible) continue;
+                    AddBatchCandidate(list, res.ToTarget(), game.Name ?? "", state, releases, dataDir, redOtterDir);
+                }
+            }
+            return list;
+        }
+
+        void AddBatchCandidate(List<BatchCandidate> list, InstallTarget target, string gameName, StateData state, Dictionary<string, List<ReleaseInfo>> releases, string dataDir, string redOtterDir)
+        {
+            if (target == null || string.IsNullOrEmpty(target.Root) || !Directory.Exists(target.Root)) return;
+            TargetScan scan;
+            try
+            {
+                scan = TargetInspector.Scan(target, state, releases, dataDir, redOtterDir);
+            }
+            catch (Exception ex)
+            {
+                _svc.Log.Warn("Batch scan failed for " + target.Root + ": " + ex.Message);
+                return;
+            }
+            var requests = BatchUpdatePlanner.BuildRequests(scan, releases, null);
+            if (requests.Count == 0) return;
+            list.Add(new BatchCandidate { Target = target, Scan = scan, Requests = requests, GameName = gameName ?? "" });
+        }
+
+        string BatchDisplayName(BatchCandidate candidate)
+        {
+            if (candidate == null || candidate.Target == null) return "";
+            if (string.Equals(candidate.Target.Kind, "redotter", StringComparison.OrdinalIgnoreCase))
+                return T("redotter.brand") + " " + T("redotter.titleSuffix");
+            return string.IsNullOrWhiteSpace(candidate.GameName) ? T("game.unnamed") : candidate.GameName;
+        }
+
+        async void OnUpdateAllClick(object sender, RoutedEventArgs e)
+        {
+            if (_busy || _closing) return;
+            if (_batchUpdates.Count == 0)
+            {
+                UpdateBatchUpdateButton();
+                return;
+            }
+            try
+            {
+                var installer = new Installer(_svc.Http, _svc.Paths, _svc.State, _svc.Log);
+                var items = new List<BatchConfirmItem>();
+                var skipped = new List<BatchConfirmItem>();
+                foreach (var candidate in _batchUpdates)
+                {
+                    var title = BatchDisplayName(candidate);
+                    InstallPlan plan;
+                    try
+                    {
+                        plan = installer.BuildPlan(candidate.Target, candidate.Requests, candidate.Scan);
+                    }
+                    catch (Exception ex)
+                    {
+                        skipped.Add(new BatchConfirmItem { Title = title, Root = candidate.Target.Root, ReasonText = DescribeException(ex) });
+                        continue;
+                    }
+                    if (plan.BlockKey == "error.install.nothingToDo") continue;
+                    if (plan.BlockKey == "error.gameRunning")
+                    {
+                        skipped.Add(new BatchConfirmItem { Title = title, Root = candidate.Target.Root, ReasonText = T("batch.skip.running") });
+                        continue;
+                    }
+                    if (plan.BlockKey == "error.permission.denied")
+                    {
+                        skipped.Add(new BatchConfirmItem { Title = title, Root = candidate.Target.Root, ReasonText = T("batch.skip.permission") });
+                        continue;
+                    }
+                    if (plan.BlockKey != null)
+                    {
+                        var reason = T(plan.BlockKey);
+                        if (!string.IsNullOrEmpty(plan.BlockDetail)) reason = T("error.detailSimple", reason, plan.BlockDetail);
+                        skipped.Add(new BatchConfirmItem { Title = title, Root = candidate.Target.Root, ReasonText = reason });
+                        continue;
+                    }
+                    if (!plan.HasWork) continue;
+                    items.Add(new BatchConfirmItem { Title = title, Root = candidate.Target.Root, Plan = plan });
+                }
+
+                if (items.Count == 0)
+                {
+                    _batchDirty = true;
+                    await RefreshLocalAsync();
+                    if (skipped.Count > 0)
+                    {
+                        var lines = new List<string>();
+                        foreach (var s in skipped) lines.Add(s.Title + "  ·  " + s.ReasonText);
+                        Dialogs.ShowMessage(this, T("batch.result.title"), string.Join("\n", lines.ToArray()), false);
+                    }
+                    else
+                    {
+                        Dialogs.ShowMessage(this, T("batch.result.title"), T("batch.nothingToDo"), false);
+                    }
+                    return;
+                }
+
+                var choice = Dialogs.ShowBatchConfirmDialog(this, items, skipped, _t);
+                if (choice == null || !choice.Confirmed) return;
+
+                await RunBatchUpdateAsync(installer, items, skipped, choice.UpdateIniPlugins);
+            }
+            catch (Exception ex)
+            {
+                _svc.Log.Error("Batch update failed", ex);
+                Dialogs.ShowMessage(this, T("batch.result.title"), DescribeException(ex), true);
+            }
+        }
+
+        async Task RunBatchUpdateAsync(Installer installer, List<BatchConfirmItem> items, List<BatchConfirmItem> skipped, bool updateIniPlugins)
+        {
+            _busy = true;
+            _opCts = new CancellationTokenSource();
+            var cts = _opCts;
+            SetBatchBusyVisual(true);
+            var rows = new List<ResultRow>();
+            int doneTargets = 0;
+            int failedTargets = 0;
+            bool cancelled = false;
+            try
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    cts.Token.ThrowIfCancellationRequested();
+                    var item = items[i];
+                    Status(T("batch.status.progress", i + 1, items.Count, item.Title));
+                    var approved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var conflict in item.Plan.AllConflicts())
+                    {
+                        if (!conflict.Optional) approved.Add(conflict.Path);
+                    }
+                    var useIni = updateIniPlugins && item.Plan.Target != null
+                        && string.Equals(item.Plan.Target.Kind, "game", StringComparison.OrdinalIgnoreCase);
+                    var outcome = await installer.ExecuteAsync(item.Plan, approved, null, cts.Token, useIni);
+                    AppendBatchResultRows(rows, item, outcome);
+                    if (outcome.AllSuccess) doneTargets++; else failedTargets++;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled = true;
+            }
+            catch (Exception ex)
+            {
+                _svc.Log.Error("Batch update failed", ex);
+                failedTargets++;
+                rows.Add(new ResultRow
+                {
+                    Title = T("batch.result.title"),
+                    Success = false,
+                    Foldable = false,
+                    Status = T("result.failed"),
+                    Detail = DescribeException(ex)
+                });
+            }
+            finally
+            {
+                _busy = false;
+                try { if (_opCts == cts) _opCts = null; } catch { }
+                try { cts.Dispose(); } catch { }
+                if (!_closing)
+                {
+                    SetBatchBusyVisual(false);
+                    _batchDirty = true;
+                    await RefreshLocalAsync();
+                }
+            }
+            if (_closing) return;
+
+            foreach (var s in skipped)
+            {
+                rows.Add(new ResultRow
+                {
+                    Title = s.Title,
+                    Success = true,
+                    Skipped = true,
+                    Foldable = false,
+                    Status = T("result.skippedTag"),
+                    Detail = s.ReasonText ?? ""
+                });
+            }
+
+            string head, headFail = "";
+            if (failedTargets == 0 && !cancelled)
+            {
+                head = T("results.summary.batchAll", doneTargets);
+            }
+            else
+            {
+                head = doneTargets > 0 ? T("results.summary.batchFailedPrefix", doneTargets) : "";
+                headFail = failedTargets > 0 ? T("results.summary.batchFailCount", failedTargets) : T("error.cancelled");
+            }
+            if (cancelled) Status(T("status.cancelled"));
+            else Status(failedTargets == 0 ? T("status.installDone") : T("status.installPartial"));
+            Dialogs.ShowResultsDialog(this, T("batch.result.title"), head, headFail, rows, _t);
+        }
+
+        void AppendBatchResultRows(List<ResultRow> rows, BatchConfirmItem item, InstallOutcome outcome)
+        {
+            var targetRoot = item.Plan != null && item.Plan.Target != null ? item.Plan.Target.Root : item.Root;
+            foreach (var r in outcome.Results)
+            {
+                var isProvider = r.ComponentKey == ComponentKeys.DlssgToXefg || r.ComponentKey == ComponentKeys.XefgAco;
+                var fullPath = r.TargetPath ?? "";
+                var relPath = "";
+                if (fullPath.Length > 0)
+                {
+                    relPath = Dialogs.PathUnderRoot(targetRoot, fullPath);
+                    if (r.Success && !r.Skipped && isProvider
+                        && relPath.Length > 0 && relPath[relPath.Length - 1] != '\\' && relPath[relPath.Length - 1] != '/')
+                    {
+                        relPath += "\\";
+                    }
+                }
+                var row = new ResultRow
+                {
+                    Title = item.Title + " · " + T("component." + r.ComponentKey),
+                    Tag = r.Tag ?? "",
+                    Success = r.Success,
+                    Skipped = r.Skipped,
+                    Foldable = true,
+                    Status = !r.Success ? T("result.failed") : r.Skipped ? T("result.skippedTag") : T("result.installed"),
+                    Path = relPath,
+                    FullPath = fullPath,
+                    PathLabel = r.Success && !r.Skipped ? T("result.written") : ""
+                };
+                if (!r.Success)
+                {
+                    var message = T(r.MessageKey);
+                    row.Detail = string.IsNullOrEmpty(r.Detail) ? message : T("error.detailSimple", message, r.Detail);
+                }
+                else if (r.Skipped)
+                {
+                    row.Detail = T(r.MessageKey);
+                    row.Path = "";
+                }
+                rows.Add(row);
+            }
+        }
+
+        void SetBatchBusyVisual(bool busy)
+        {
+            if (UpdateAllButton != null)
+            {
+                UpdateAllButton.IsEnabled = !busy && _batchUpdates.Count > 0;
+                if (!busy) UpdateBatchUpdateButton();
+            }
+            // Keep the list interactive and dim it instead of disabling it (same as the single-target flow).
+            GameList.Opacity = busy ? 0.6 : 1.0;
+            if (!busy) UpdateInstallState();
         }
 
         // ------------------------------------------------------------------ restore flow
@@ -2479,6 +2792,7 @@ namespace MFG.AutoUpgrade.UI
             {
                 if (!_closing)
                 {
+                    _batchDirty = true;
                     try { await RefreshLocalAsync(); }
                     catch { }
                 }

@@ -96,9 +96,13 @@
           </Grid.ColumnDefinitions>
           <TextBlock Text="{Binding [sidebar.library]}" Style="{StaticResource SectionTitleText}"/>
           <TextBlock x:Name="GameCountText" Grid.Column="1" Margin="8,1,0,0" FontSize="12" Foreground="{DynamicResource ThemeFaint}" VerticalAlignment="Center"/>
-          <Button x:Name="LibraryRefreshButton" Grid.Column="2" Style="{StaticResource IconButton}" Width="28" Height="24"
-                  HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnLibraryRefreshClick"
-                  ToolTip="{Binding [btn.refreshLibrary]}" ui:UiAttach.Icon="{x:Static ui:UiAttach.RefreshGlyph}"/>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <Button x:Name="UpdateAllButton" Style="{StaticResource AccentSoftButton}" Padding="8,0" Margin="0,0,4,0"
+                    VerticalAlignment="Center" Visibility="Collapsed" Click="OnUpdateAllClick"/>
+            <Button x:Name="LibraryRefreshButton" Style="{StaticResource IconButton}" Width="28" Height="24"
+                    VerticalAlignment="Center" Click="OnLibraryRefreshClick"
+                    ToolTip="{Binding [btn.refreshLibrary]}" ui:UiAttach.Icon="{x:Static ui:UiAttach.RefreshGlyph}"/>
+          </StackPanel>
         </Grid>
         <ComboBox x:Name="LibraryFilterCombo" DockPanel.Dock="Top" Margin="14,0,14,8" SelectionChanged="OnLibraryFilterChanged"/>
         <TextBlock x:Name="LibraryInfoText" DockPanel.Dock="Top" Style="{StaticResource FaintText}" Margin="16,0,14,6" Visibility="Collapsed"/>
