@@ -971,11 +971,13 @@ namespace MFG.AutoUpgrade.Tests
             var mfgOld = MakeRelease("v1.8.1", false, new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), MakeAsset("MFGUnlocker-v1.8.1.zip", B("mfg-old")));
             releases[ComponentKeys.MfgUnlocker] = new List<ReleaseInfo> { mfgOld, mfgLatest };
             var fmLatest = MakeRelease("build-31", false, new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero), MakeAsset("dlssg-to-xefg-31.zip", B("fm")));
-            releases[ComponentKeys.DlssgToXefg] = new List<ReleaseInfo> { fmLatest };
+            var fmOld = MakeRelease("build-30", false, new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), MakeAsset("dlssg-to-xefg-30.zip", B("fm-old")));
+            releases[ComponentKeys.DlssgToXefg] = new List<ReleaseInfo> { fmOld, fmLatest };
             var xefgLatest = MakeRelease("v11-preview", true, new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero), MakeAsset("XeFG-ACO-v11-preview-x64.zip", B("xefg")));
             releases[ComponentKeys.XefgAco] = new List<ReleaseInfo> { xefgLatest };
             var compLatest = MakeRelease("mfgunlocker-v1.8.2", false, new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero), MakeAsset("OptiScaler.dll", B("opti")));
-            releases[ComponentKeys.OptiCompanion] = new List<ReleaseInfo> { compLatest };
+            var compOld = MakeRelease("mfgunlocker-v1.8.1", false, new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), MakeAsset("OptiScaler-old.dll", B("opti-old")));
+            releases[ComponentKeys.OptiCompanion] = new List<ReleaseInfo> { compOld, compLatest };
 
             // MFG Unlocker, dlssg-to-xefg and the companion are installed and outdated; XeFG-ACO is not installed.
             var scan = new TargetScan();
@@ -1026,7 +1028,7 @@ namespace MFG.AutoUpgrade.Tests
             // Latest release without a usable asset is dropped; other components still get requests.
             var noAsset = new Dictionary<string, List<ReleaseInfo>>(StringComparer.OrdinalIgnoreCase);
             var badMfg = MakeRelease("v2.0.0", false, new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero), MakeAsset("notes.txt", B("no zip")));
-            noAsset[ComponentKeys.MfgUnlocker] = new List<ReleaseInfo> { mfgLatest, badMfg };
+            noAsset[ComponentKeys.MfgUnlocker] = new List<ReleaseInfo> { mfgOld, mfgLatest, badMfg };
             noAsset[ComponentKeys.DlssgToXefg] = releases[ComponentKeys.DlssgToXefg];
             var dropped2 = new List<string>();
             var requests2 = BatchUpdatePlanner.BuildRequests(scan, noAsset, dropped2);
