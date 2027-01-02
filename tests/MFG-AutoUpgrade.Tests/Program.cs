@@ -706,7 +706,7 @@ namespace MFG.AutoUpgrade.Tests
                     {
                         if (req.RequestUri.Host == "api.github.com")
                         {
-                            Assert(req.RequestUri.Query.Contains("per_page=100"), "per_page param");
+                            Assert(req.RequestUri.Query.Contains("per_page=30"), "per_page param");
                             Assert(req.RequestUri.Query.Contains("page=1"), "page param");
                             return HttpText(apiJson, HttpStatusCode.OK);
                         }
@@ -721,6 +721,7 @@ namespace MFG.AutoUpgrade.Tests
                     Assert(rels[0].Prerelease, "prerelease flag kept");
                     AssertEqual("v1.0", rels[1].Tag, "second release");
                 }
+                AssertEqual(1, handler.Calls, "releases fetched in a single page request");
 
                 // Retry on 5xx then success
                 var retryHandler = new MockHandler
@@ -755,6 +756,30 @@ namespace MFG.AutoUpgrade.Tests
                     }
                     Assert(threw, "403 throws");
                     AssertEqual(1, limitHandler.Calls, "403 not retried");
+                }
+
+                // 403 with x-ratelimit-reset -> cooldown short-circuits follow-up calls without network
+                var cooldownHandler = new MockHandler
+                {
+                    Responder = delegate(HttpRequestMessage req, int call)
+                    {
+                        var resp = HttpText("{\"message\":\"rate limit\"}", HttpStatusCode.Forbidden);
+                        resp.Headers.TryAddWithoutValidation("x-ratelimit-reset",
+                            DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
+                        return resp;
+                    }
+                };
+                using (var client = new GitHubClient(cooldownHandler, "direct", "test"))
+                {
+                    bool firstLimited = false;
+                    try { client.FetchReleasesAsync("a", "b", CancellationToken.None).GetAwaiter().GetResult(); }
+                    catch (GitHubException ex) { firstLimited = ex.IsRateLimit; }
+                    Assert(firstLimited, "first 403 is rate limit");
+                    bool secondLimited = false;
+                    try { client.FetchReleasesAsync("a", "b", CancellationToken.None).GetAwaiter().GetResult(); }
+                    catch (GitHubException ex) { secondLimited = ex.IsRateLimit; }
+                    Assert(secondLimited, "cooldown keeps reporting rate limit");
+                    AssertEqual(1, cooldownHandler.Calls, "cooldown skips network request");
                 }
 
                 // Download with digest validation + cache reuse

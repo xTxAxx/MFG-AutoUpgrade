@@ -49,7 +49,7 @@ src/MFG-AutoUpgrade/
     TargetInspector.cs         只读扫描：MFG 安装、provider 目录、OptiScaler 本体分类
     Installer.cs               BuildPlan（只读规划与冲突）/ ExecuteAsync（下载→解压→原子写入→记录）
     RestoreService.cs          BuildPlan / Execute 还原
-    GitHubClient.cs            releases 拉取（分页）、重试、代理模式、下载缓存与 sha256 校验
+    GitHubClient.cs            releases 拉取（每仓库仅最新一页 30 条）、限流冷却、重试、代理模式、下载缓存与 sha256 校验
     ReleaseCache.cs            cache/releases/<owner>__<repo>.json
     ProcessDetector.cs         目标目录下是否有进程在运行
     ZipUtil.cs                 安全解压（防 zip slip、上限 200MB/条目 2000 个）
@@ -146,7 +146,7 @@ tests/MFG-AutoUpgrade.Tests/Program.cs    16 个沙盒/集成测试
 
 - `AppPaths.Resolve`：默认 `<exe 目录>\data\`；若不可写（写探针失败）回退 `%LOCALAPPDATA%\MFG-AutoUpgrade\data\` 并置 `UsedFallback=true`。
 - 布局：
-  - `settings.json`：`language`（`auto|zh-CN|en-US`）、`theme`（`auto|light|dark|classic|midnight`）、`redOtterDir`、`libraryPath`、`proxyMode`（`direct|system|manual`）、`manualProxy`（默认 `http://127.0.0.1:7890`）、`autoCheckUpdates`（默认 `true`，启动时是否自动检测本软件与插件更新）、`window{left,top,width,height,maximized}`。
+  - `settings.json`：`language`（`auto|zh-CN|en-US`）、`theme`（`auto|light|dark|classic|midnight`）、`redOtterDir`、`libraryPath`、`proxyMode`（`direct|system|manual`）、`manualProxy`（默认 `http://127.0.0.1:7890`）、`autoCheckUpdates`（默认 `true`，启动时是否自动检测本软件更新；插件版本列表启动时只用本地缓存，仅在完全没有缓存时拉取一次）、`window{left,top,width,height,maximized}`。
   - `state.json`：`schema=1`；`targets{key:{kind,gameRoot,proxy,components{compKey:{tag,asset,file,folder,target,sha256,installedAt}},officialSnapshot:{relativePath,sha256}}}`；`knownCompanionDigests{tag:sha256}`。
   - `official/`：官方原版快照（路径见 4.4）。
   - `cache/releases/<owner>__<repo>.json`：release 列表缓存（`fetchedAt` + `releases[]`）。
@@ -164,7 +164,7 @@ tests/MFG-AutoUpgrade.Tests/Program.cs    16 个沙盒/集成测试
 3. **安装流程**：`OnInstallClick` → `RefreshLocalSilentAsync` → `new Installer(...).BuildPlan` → 按 `BlockKey` 弹对应提示（`error.gameRunning` 可"刷新后重试"；`error.permission.denied` 走 `HandlePermissionPrompt`：非管理员可 UAC 重启，已管理员直接报错）→ 冲突对话框 → `RunInstallAsync`（`Task.Run(ExecuteAsync)`，`Progress<InstallProgress>` 更新进度条）→ 结果对话框 → `RefreshLocalAsync`。
 4. **还原流程**：`OnRestoreClick` → `BuildPlan` → 无可做项时按 `BinaryAction` 提示 → `ShowRestoreDialog` → `Task.Run(Execute)` → 结果对话框 → 刷新。
 5. **设置**（`SettingsDialog`）：复制一份草稿修改；语言/主题即时预览；取消或关闭时 `RestorePreview()` 恢复原值；保存后写 `settings.json`、`RebuildHttp()`，主窗口重新本地化并刷新。
-6. **网络**（`GitHubClient`）：`direct` 关闭代理、`system` 用系统默认、`manual` 用 `WebProxy(manualProxy)`；`MaxAttempts=3`，403/429 视为限流不重试，5xx/超时/网络异常退避重试；设置变化后必须调用 `AppServices.RebuildHttp()`。
+6. **网络**（`GitHubClient`）：`direct` 关闭代理、`system` 用系统默认、`manual` 用 `WebProxy(manualProxy)`；`MaxAttempts=3`，403/429 视为限流不重试并进入冷却（按响应头 `x-ratelimit-reset`，缺省 10 分钟，仅拦截版本列表等 API 请求，不拦下载），5xx/超时/网络异常退避重试；设置变化后必须调用 `AppServices.RebuildHttp()`（新实例冷却清零）。
 
 ## 7. UI、主题与本地化约定
 

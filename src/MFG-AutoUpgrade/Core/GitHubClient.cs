@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -56,6 +57,10 @@ namespace MFG.AutoUpgrade.Core
         readonly string _proxyMode;
         readonly string _userAgent;
         public const int MaxAttempts = 3;
+        // Only the newest page is fetched; the anonymous API quota is 60 requests/hour per IP.
+        public const int ReleasesPerPage = 30;
+        static readonly TimeSpan DefaultRateLimitCooldown = TimeSpan.FromMinutes(10);
+        DateTime _rateLimitUntilUtc = DateTime.MinValue;
 
         public GitHubClient(string proxyMode, string manualProxy, string userAgent)
             : this(proxyMode, manualProxy, "all", userAgent)
@@ -116,22 +121,19 @@ namespace MFG.AutoUpgrade.Core
 
         public async Task<List<ReleaseInfo>> FetchReleasesAsync(string owner, string repo, CancellationToken ct)
         {
+            // Single request: newest page only (no pagination) to stay well inside the anonymous rate limit.
             var all = new List<ReleaseInfo>();
-            for (int page = 1; page <= 10; page++)
+            var url = "https://api.github.com/repos/" + owner + "/" + repo + "/releases?per_page=" + ReleasesPerPage + "&page=1";
+            var text = await GetStringAsync(url, "application/vnd.github+json", ct).ConfigureAwait(false);
+            object parsed;
+            try { parsed = Json.Parse(text); }
+            catch (Exception ex) { throw new GitHubException("Invalid JSON response: " + ex.Message, 200, false, false, _proxyMode); }
+            var arr = Json.AsArray(parsed);
+            if (arr == null) throw new GitHubException("Unexpected response from GitHub API", 200, false, false, _proxyMode);
+            foreach (var item in arr)
             {
-                var url = "https://api.github.com/repos/" + owner + "/" + repo + "/releases?per_page=100&page=" + page;
-                var text = await GetStringAsync(url, "application/vnd.github+json", ct).ConfigureAwait(false);
-                object parsed;
-                try { parsed = Json.Parse(text); }
-                catch (Exception ex) { throw new GitHubException("Invalid JSON response: " + ex.Message, 200, false, false, _proxyMode); }
-                var arr = Json.AsArray(parsed);
-                if (arr == null) throw new GitHubException("Unexpected response from GitHub API", 200, false, false, _proxyMode);
-                foreach (var item in arr)
-                {
-                    var rel = ReleaseCache.FromGitHubObject(Json.AsObject(item));
-                    if (rel != null) all.Add(rel);
-                }
-                if (arr.Length < 100) break;
+                var rel = ReleaseCache.FromGitHubObject(Json.AsObject(item));
+                if (rel != null) all.Add(rel);
             }
             all.Sort(ComponentCatalog.CompareNewestFirst);
             return all;
@@ -144,18 +146,23 @@ namespace MFG.AutoUpgrade.Core
                 var request = new HttpRequestMessage(HttpMethod.Get, url);
                 request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
                 return request;
-            }, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false))
+            }, HttpCompletionOption.ResponseContentRead, true, ct).ConfigureAwait(false))
             {
                 return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             }
         }
 
-        async Task<HttpResponseMessage> SendAsync(HttpClient http, Func<HttpRequestMessage> requestFactory, HttpCompletionOption option, CancellationToken ct)
+        async Task<HttpResponseMessage> SendAsync(HttpClient http, Func<HttpRequestMessage> requestFactory, HttpCompletionOption option, bool apiRequest, CancellationToken ct)
         {
             Exception last = null;
             for (int attempt = 1; attempt <= MaxAttempts; attempt++)
             {
                 ct.ThrowIfCancellationRequested();
+                // After a rate-limit rejection, skip further API calls until the reset time instead of hitting the wall again.
+                if (apiRequest && DateTime.UtcNow < _rateLimitUntilUtc)
+                {
+                    throw new GitHubException("HTTP 403 rate limit; retry after " + _rateLimitUntilUtc.ToLocalTime().ToString("HH:mm"), 403, true, false, _proxyMode);
+                }
                 HttpResponseMessage response = null;
                 try
                 {
@@ -165,11 +172,13 @@ namespace MFG.AutoUpgrade.Core
                     if (response.IsSuccessStatusCode) return response;
                     var code = (int)response.StatusCode;
                     var reason = response.ReasonPhrase ?? "";
-                    response.Dispose();
                     if (code == 403 || code == 429)
                     {
+                        if (apiRequest) _rateLimitUntilUtc = ComputeRateLimitUntil(response);
+                        response.Dispose();
                         throw new GitHubException("HTTP " + code + " " + reason, code, true, false, _proxyMode);
                     }
+                    response.Dispose();
                     if (code >= 500 && attempt < MaxAttempts)
                     {
                         await Task.Delay(500 * attempt, ct).ConfigureAwait(false);
@@ -199,6 +208,28 @@ namespace MFG.AutoUpgrade.Core
             }
             var detail = last != null ? last.Message : "network error";
             throw new GitHubException(detail, 0, false, true, _proxyMode);
+        }
+
+        static DateTime ComputeRateLimitUntil(HttpResponseMessage response)
+        {
+            try
+            {
+                IEnumerable<string> values;
+                if (response.Headers.TryGetValues("x-ratelimit-reset", out values))
+                {
+                    foreach (var raw in values)
+                    {
+                        long seconds;
+                        if (long.TryParse((raw ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out seconds) && seconds > 0)
+                        {
+                            var until = DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime;
+                            if (until > DateTime.UtcNow) return until;
+                        }
+                    }
+                }
+            }
+            catch { }
+            return DateTime.UtcNow.Add(DefaultRateLimitCooldown);
         }
 
         public async Task<DownloadedAsset> EnsureAssetAsync(string owner, string repo, string tag, ReleaseAsset asset, string downloadCacheDir, IProgress<DownloadProgress> progress, CancellationToken ct)
@@ -255,7 +286,7 @@ namespace MFG.AutoUpgrade.Core
                 var request = new HttpRequestMessage(HttpMethod.Get, url);
                 request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
                 return request;
-            }, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+            }, HttpCompletionOption.ResponseHeadersRead, false, ct).ConfigureAwait(false))
             using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
             using (var file = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None))
             {

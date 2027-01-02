@@ -114,7 +114,9 @@ namespace MFG.AutoUpgrade.UI
             }
             if (_svc.Settings.AutoCheckUpdates)
             {
-                _ = LoadReleasesAsync();
+                // Do not refresh the release lists on startup: use the cached lists and only
+                // fetch once when nothing is cached yet. Manual refresh stays on the panel button.
+                if (_releases.Count == 0) _ = LoadReleasesAsync();
                 _ = CheckAppUpdateAsync();
             }
         }
