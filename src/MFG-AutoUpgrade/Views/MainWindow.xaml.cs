@@ -2592,7 +2592,9 @@ namespace MFG.AutoUpgrade.UI
                 {
                     cts.Token.ThrowIfCancellationRequested();
                     var item = items[i];
-                    Status(T("batch.status.progress", i + 1, items.Count, item.Title));
+                    var progressText = T("batch.status.progress", i + 1, items.Count, item.Title);
+                    Status(progressText);
+                    if (BatchBannerText != null) BatchBannerText.Text = progressText;
                     var approved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var conflict in item.Plan.AllConflicts())
                     {
@@ -2709,14 +2711,35 @@ namespace MFG.AutoUpgrade.UI
 
         void SetBatchBusyVisual(bool busy)
         {
+            if (BatchBanner != null) BatchBanner.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+            if (CancelBatchButton != null) CancelBatchButton.IsEnabled = busy;
+            if (BatchBannerText != null && busy) BatchBannerText.Text = T("progress.preparing");
             if (UpdateAllButton != null)
             {
                 UpdateAllButton.IsEnabled = !busy && _batchUpdates.Count > 0;
                 if (!busy) UpdateBatchUpdateButton();
             }
+            // The detail actions are blocked by _busy during a batch, so dim them to match.
+            if (busy)
+            {
+                if (_installButton != null) _installButton.IsEnabled = false;
+                if (_upgradeAllButton != null) _upgradeAllButton.IsEnabled = false;
+                if (_restoreButton != null) _restoreButton.IsEnabled = false;
+            }
             // Keep the list interactive and dim it instead of disabling it (same as the single-target flow).
             GameList.Opacity = busy ? 0.6 : 1.0;
             if (!busy) UpdateInstallState();
+        }
+
+        void OnCancelBatchClick(object sender, RoutedEventArgs e)
+        {
+            if (!_busy) return;
+            if (_opCts != null)
+            {
+                try { _opCts.Cancel(); } catch { }
+            }
+            if (CancelBatchButton != null) CancelBatchButton.IsEnabled = false;
+            if (BatchBannerText != null) BatchBannerText.Text = T("batch.cancelling");
         }
 
         // ------------------------------------------------------------------ restore flow
