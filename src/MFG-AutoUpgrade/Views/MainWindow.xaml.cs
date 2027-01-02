@@ -58,6 +58,9 @@ namespace MFG.AutoUpgrade.UI
         bool _batchDirty = true;
         bool _batchComputing;
         bool _batchComputeAgain;
+        bool _batchRunning;
+        int _batchStep;
+        int _batchStepTotal;
 
         // Selection memory (per target + component)
         readonly Dictionary<string, string> _selectedTags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -2402,6 +2405,14 @@ namespace MFG.AutoUpgrade.UI
         void UpdateBatchUpdateButton()
         {
             if (UpdateAllButton == null) return;
+            if (_batchRunning)
+            {
+                UpdateAllButton.Content = T("batch.cancelButton", _batchStep.ToString(), _batchStepTotal.ToString());
+                UpdateAllButton.ToolTip = T("batch.cancelTooltip");
+                UpdateAllButton.IsEnabled = true;
+                UpdateAllButton.Visibility = Visibility.Visible;
+                return;
+            }
             if (_batchUpdates.Count == 0)
             {
                 UpdateAllButton.Visibility = Visibility.Collapsed;
@@ -2501,7 +2512,21 @@ namespace MFG.AutoUpgrade.UI
 
         async void OnUpdateAllClick(object sender, RoutedEventArgs e)
         {
-            if (_busy || _closing) return;
+            if (_closing) return;
+            if (_batchRunning)
+            {
+                if (_opCts != null)
+                {
+                    try { _opCts.Cancel(); } catch { }
+                }
+                if (UpdateAllButton != null)
+                {
+                    UpdateAllButton.Content = T("batch.cancelling");
+                    UpdateAllButton.IsEnabled = false;
+                }
+                return;
+            }
+            if (_busy) return;
             if (_batchUpdates.Count == 0)
             {
                 UpdateBatchUpdateButton();
@@ -2581,6 +2606,8 @@ namespace MFG.AutoUpgrade.UI
             _busy = true;
             _opCts = new CancellationTokenSource();
             var cts = _opCts;
+            _batchStep = 1;
+            _batchStepTotal = items.Count;
             SetBatchBusyVisual(true);
             var rows = new List<ResultRow>();
             int doneTargets = 0;
@@ -2592,7 +2619,9 @@ namespace MFG.AutoUpgrade.UI
                 {
                     cts.Token.ThrowIfCancellationRequested();
                     var item = items[i];
+                    _batchStep = i + 1;
                     Status(T("batch.status.progress", i + 1, items.Count, item.Title));
+                    UpdateBatchUpdateButton();
                     var approved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var conflict in item.Plan.AllConflicts())
                     {
@@ -2709,13 +2738,22 @@ namespace MFG.AutoUpgrade.UI
 
         void SetBatchBusyVisual(bool busy)
         {
-            if (UpdateAllButton != null)
+            _batchRunning = busy;
+            if (busy)
             {
-                UpdateAllButton.IsEnabled = !busy && _batchUpdates.Count > 0;
-                if (!busy) UpdateBatchUpdateButton();
+                // The detail actions are blocked by _busy during a batch, so dim them to match.
+                if (_installButton != null) _installButton.IsEnabled = false;
+                if (_upgradeAllButton != null) _upgradeAllButton.IsEnabled = false;
+                if (_restoreButton != null) _restoreButton.IsEnabled = false;
+            }
+            else
+            {
+                _batchStep = 0;
+                _batchStepTotal = 0;
             }
             // Keep the list interactive and dim it instead of disabling it (same as the single-target flow).
             GameList.Opacity = busy ? 0.6 : 1.0;
+            UpdateBatchUpdateButton();
             if (!busy) UpdateInstallState();
         }
 
